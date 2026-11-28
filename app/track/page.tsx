@@ -943,7 +943,7 @@ function ClientSheet({ c, onClose }: { c: BrokerClient; onClose: () => void }) {
 }
 
 function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number }) {
-  const [sortBy, setSortBy] = useState<"volume" | "balance" | "commission" | "growth" | "name">("volume");
+  const [sortBy, setSortBy] = useState<"volume" | "balance" | "commission" | "growth" | "name">("balance");
   const [filter, setFilter] = useState<"all" | "funded" | "unfunded" | "trading" | "ready">("all");
   const [openClient, setOpenClient] = useState<BrokerClient | null>(null);
   const [mode, setMode] = useState<"today" | "business" | "clients" | "subibs">("today");
@@ -986,8 +986,10 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
   const bookWithdrawals = sumOf("withdrawals");
   const bookVolume = sumOf("volume");
   const totalFunded = bookBalance || t.totalBalance || 0;
-  const depositsTotal = bookDeposits > 0 ? bookDeposits : (t.teamDeposits || 0);
-  const withdrawalsTotal = bookWithdrawals > 0 ? bookWithdrawals : (t.teamWithdrawals || 0);
+  // The headline number is the exact "Team Deposit" total Livv shows (scraped
+  // straight from the page); the per-client sum is only a fallback.
+  const depositsTotal = (t.teamDeposits && t.teamDeposits > 0) ? t.teamDeposits : (bookDeposits || 0);
+  const withdrawalsTotal = (t.teamWithdrawals && t.teamWithdrawals > 0) ? t.teamWithdrawals : (bookWithdrawals || 0);
   const netFundingTotal = (depositsTotal || 0) - (withdrawalsTotal || 0);
   const rosterN = t.roster ?? all.length;
   const fundedN = t.funded ?? all.filter((c) => c.funded).length;
@@ -1202,13 +1204,9 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
               <div className="flex items-center gap-1.5 flex-wrap">
                 {(["all", "funded", "unfunded", "trading", "ready"] as const).map((f) => {
                   const cnt = f === "all" ? all.length : f === "funded" ? fundedN : f === "unfunded" ? unfundedN : f === "trading" ? tradingN : ready.length;
-                  const lbl = f === "all" ? "All" : f === "funded" ? "Funded" : f === "unfunded" ? "Not funded" : f === "trading" ? "Trading" : "Ready";
+                  const lbl = f === "all" ? "All" : f === "funded" ? "Funded" : f === "unfunded" ? "Not funded" : f === "trading" ? "Trading" : "Idle";
                   return <button key={f} onClick={() => setFilter(f)} className={chip(filter === f)}>{lbl} <span className="opacity-55">{cnt}</span></button>;
                 })}
-                <span className="w-px h-4 bg-white/10 mx-0.5" />
-                {(["volume", "growth", "balance", "commission", "name"] as const).map((s) => (
-                  <button key={s} onClick={() => setSortBy(s)} className={chip(sortBy === s)}>{s === "balance" ? "funded $" : s === "growth" ? "▲ week" : s}</button>
-                ))}
               </div>
             </div>
             {sorted.length === 0 ? (

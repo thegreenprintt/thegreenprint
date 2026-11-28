@@ -131,6 +131,23 @@ async function main() {
       return out;
     }).catch(() => []);
 
+    // 3b-ii) the headline "Team Deposit" / "Team Withdraw" totals shown on the
+    // clients page — read the exact displayed figures (what Jay sees), so the
+    // app's Total Deposits matches Livv to the cent instead of re-summing rows.
+    const pageTotals = await page.evaluate(() => {
+      const dollar = (s) => { const m = String(s == null ? "" : s).replace(/,/g, "").match(/-?\$?\s*(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : null; };
+      const find = (re) => {
+        // DOM: a leaf node whose text is the label, climb to the nearest $ amount.
+        const leaves = Array.from(document.querySelectorAll("*")).filter((e) => e.children.length === 0 && re.test(e.textContent || ""));
+        for (const leaf of leaves) { let node = leaf; for (let i = 0; i < 4 && node.parentElement; i++) { node = node.parentElement; const m = (node.textContent || "").replace(/,/g, "").match(/\$\s*(\d+(?:\.\d+)?)/); if (m) return Number(m[1]); } }
+        // Text fallback: label line, then the $ amount on the same/next lines.
+        const lines = (document.body ? document.body.innerText : "").split("\n").map((s) => s.trim()).filter(Boolean);
+        for (let i = 0; i < lines.length; i++) { if (re.test(lines[i])) { const after = lines[i].split(re)[1] || ""; let v = dollar(after); if (v != null && v > 0) return v; for (let j = i + 1; j <= i + 2 && j < lines.length; j++) { v = dollar(lines[j]); if (v != null && v > 0) return v; } } }
+        return null;
+      };
+      return { teamDeposit: find(/team\s*deposit/i), teamWithdraw: find(/team\s*withdraw/i) };
+    }).catch(() => ({ teamDeposit: null, teamWithdraw: null }));
+
     // 3c) team deposit + withdraw reports → total funding + per-client deposits.
     const scrapeReport = async (path) => {
       await page.goto(BASE + path, { waitUntil: "networkidle", timeout: 60000 }).catch(() => {});
@@ -193,7 +210,8 @@ async function main() {
     " withdrawn=" + digits(snap && snap.withdrawnCommission) + " totalClients=" + (snap && snap.totalClients) +
     " payPerLot=" + digits(snap && snap.payPerLot) + " subIBs=" + (snap && snap.subIBs ? snap.subIBs.length : 0) +
     " | roster=" + clients.length + " funded=" + fundedCount + " trading=" + tradingCount +
-    " | deposits(" + reports.deposits.count + ")=" + digits(reports.deposits.total) + " withdrawals(" + reports.withdrawals.count + ")=" + digits(reports.withdrawals.total));
+    " | deposits(" + reports.deposits.count + ")=" + digits(reports.deposits.total) + " withdrawals(" + reports.withdrawals.count + ")=" + digits(reports.withdrawals.total) +
+    " | pageTeamDeposit=" + digits(pageTotals.teamDeposit) + " pageTeamWithdraw=" + digits(pageTotals.teamWithdraw));
   if (process.env.CHECK && process.env.CHECK.indexOf("=") > 0) {
     const [nm, amt] = process.env.CHECK.split("="); const want = Number(amt); const nk = (nm || "").trim().toLowerCase();
     const norm = (s) => (s || "").toLowerCase().replace(/[^a-z]/g, "");
@@ -263,8 +281,11 @@ async function main() {
       activeTraders: snap.activeTraders, ftd: snap.ftd, payPerLot: snap.payPerLot,
       roster: clients.length, funded: fundedCount, unfunded: clients.length - fundedCount,
       trading: tradingCount, totalBalance: Math.round(sum("balance") * 100) / 100, totalVolume: Math.round(sum("volume") * 100) / 100,
-      teamDeposits: reports.deposits.total, teamWithdrawals: reports.withdrawals.total,
-      netFunding: Math.round((reports.deposits.total - reports.withdrawals.total) * 100) / 100,
+      // Prefer the exact "Team Deposit" figure Livv displays; fall back to the
+      // summed deposit report only if the page figure couldn't be read.
+      teamDeposits: (pageTotals.teamDeposit != null && pageTotals.teamDeposit > 0) ? pageTotals.teamDeposit : reports.deposits.total,
+      teamWithdrawals: (pageTotals.teamWithdraw != null && pageTotals.teamWithdraw > 0) ? pageTotals.teamWithdraw : reports.withdrawals.total,
+      netFunding: Math.round((((pageTotals.teamDeposit != null && pageTotals.teamDeposit > 0) ? pageTotals.teamDeposit : reports.deposits.total) - ((pageTotals.teamWithdraw != null && pageTotals.teamWithdraw > 0) ? pageTotals.teamWithdraw : reports.withdrawals.total)) * 100) / 100,
       depositCount: reports.deposits.count, withdrawalCount: reports.withdrawals.count,
     },
     subIBs: snap.subIBs || [],
