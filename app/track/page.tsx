@@ -1857,6 +1857,36 @@ export default function TrackPage() {
                     {nba.map((f, i) => <FocusCard key={f.m.email || i} m={f.m} rank={i + 1} reasons={f.reasons} emailState={emailStates[f.m.email] || "idle"} onEmail={onEmail} mark={markFor(f.m.email)} onStage={(s) => onStage(f.m.email, s)} onTouch={() => onTouch(f.m.email)} onSave={(patch) => saveMark(f.m.email, patch)} />)}
                   </div>
                 </div>
+                {broker?.clients && (() => {
+                  const idle = broker!.clients!.filter((c) => c.funded && (c.volume || 0) <= 0);
+                  const unfunded = broker!.clients!.filter((c) => !c.funded);
+                  const items: { c: BrokerClient; tag: string; tone: string; sub: string }[] = [];
+                  for (const c of atRisk.slice(0, 6)) items.push({ c, tag: "AT RISK", tone: C_RED, sub: `down ${usd(Math.abs(c.wBalance || 0))} this week` });
+                  for (const c of idle.slice(0, 8)) items.push({ c, tag: "IDLE", tone: C_1H, sub: `funded ${usd(c.balance || 0)} · not trading` });
+                  for (const c of unfunded.slice(0, 4)) items.push({ c, tag: "UNFUNDED", tone: C_BK, sub: "signed up · not funded" });
+                  if (!items.length) return null;
+                  const msgFor = (c: BrokerClient) => { const f = firstName(c.name) || "there"; return !c.funded ? `${f}! Let's get your account funded this week — I got you. 💚` : (c.volume || 0) <= 0 ? `Yo ${f}, you funded up and ready for the week? 💚 Let's eat.` : `${f}, checking in — you good? I'm here if you need anything.`; };
+                  return (
+                    <div>
+                      <div className="flex items-center justify-between mb-3">
+                        <h2 className="gp-display text-lg font-bold text-text">Livv — reach out</h2>
+                        <button onClick={() => setView("broker")} className="text-[12px] font-mono text-[#4a9eff]">broker book →</button>
+                      </div>
+                      <div className="gp-card rounded-2xl divide-y divide-white/[0.05] overflow-hidden">
+                        {items.slice(0, 12).map((it, i) => (
+                          <div key={(it.c.tradingId || it.c.email || it.c.name) + i} className="flex items-center gap-2.5 px-3.5 py-2.5">
+                            <span className="text-[8px] font-mono font-bold uppercase tracking-wider rounded px-1.5 py-0.5 shrink-0" style={{ color: it.tone, border: `1px solid ${it.tone}44` }}>{it.tag}</span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-text text-sm font-medium truncate">{properName(it.c.name)}</div>
+                              <div className="text-muted/70 text-[11px] font-mono truncate">{it.sub}</div>
+                            </div>
+                            {it.c.phone && <a href={smsHref(it.c.phone, msgFor(it.c))} className="shrink-0 h-8 w-8 grid place-items-center rounded-lg bg-accent text-bg text-[15px] active:scale-90 transition-transform" title="Text">💬</a>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })()}
