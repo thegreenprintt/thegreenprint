@@ -944,7 +944,7 @@ function ClientSheet({ c, onClose }: { c: BrokerClient; onClose: () => void }) {
 
 function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number }) {
   const [sortBy, setSortBy] = useState<"volume" | "balance" | "commission" | "growth" | "name">("volume");
-  const [filter, setFilter] = useState<"all" | "funded" | "unfunded" | "ready">("all");
+  const [filter, setFilter] = useState<"all" | "funded" | "unfunded" | "trading" | "ready">("all");
   const [openClient, setOpenClient] = useState<BrokerClient | null>(null);
   const [mode, setMode] = useState<"today" | "business" | "clients" | "subibs">("today");
   const [ibFilter, setIbFilter] = useState<string | null>(null);
@@ -978,8 +978,21 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
   const ago = agoMin == null ? "—" : agoMin < 1 ? "just now" : agoMin < 60 ? agoMin + "m ago" : Math.floor(agoMin / 60) + "h ago";
 
   const all = broker.clients || [];
+  // Totals derived straight from the client roster — the most accurate read of
+  // the whole book (the scraped "team report" aggregates can undercount).
+  const sumOf = (f: keyof BrokerClient) => all.reduce((s, c) => s + (Number((c as any)[f]) || 0), 0);
+  const bookBalance = sumOf("balance");       // funded sitting in accounts right now
+  const bookDeposits = sumOf("deposits");     // total deposited by the book
+  const bookWithdrawals = sumOf("withdrawals");
+  const bookVolume = sumOf("volume");
+  const totalFunded = bookBalance || t.totalBalance || 0;
+  const depositsTotal = bookDeposits > 0 ? bookDeposits : (t.teamDeposits || 0);
+  const withdrawalsTotal = bookWithdrawals > 0 ? bookWithdrawals : (t.teamWithdrawals || 0);
+  const netFundingTotal = (depositsTotal || 0) - (withdrawalsTotal || 0);
   const rosterN = t.roster ?? all.length;
   const fundedN = t.funded ?? all.filter((c) => c.funded).length;
+  const unfundedN = rosterN - fundedN;
+  const tradingN = t.trading ?? all.filter((c) => (c.volume || 0) > 0).length;
   const ready = all.filter((c) => c.funded && (c.volume || 0) <= 0); // funded, not trading
   const isReady = (c: BrokerClient) => c.funded && (c.volume || 0) <= 0;
   const reachedCount = ready.filter((c) => reached[clientKey(c)]).length;
@@ -987,7 +1000,7 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
   const q = query.trim().toLowerCase();
   const filtered = all
     .filter((c) => (ibFilter ? (c.ibName || "").toLowerCase() === ibFilter.toLowerCase() : true))
-    .filter((c) => (filter === "all" ? true : filter === "funded" ? c.funded : filter === "unfunded" ? !c.funded : isReady(c)))
+    .filter((c) => (filter === "all" ? true : filter === "funded" ? c.funded : filter === "unfunded" ? !c.funded : filter === "trading" ? (c.volume || 0) > 0 : isReady(c)))
     .filter((c) => (q ? (`${c.name} ${c.email} ${c.tradingId} ${c.ibName}`).toLowerCase().includes(q) : true));
   const metric = (c: BrokerClient): number => {
     if (sortBy === "growth") return c.wVolume || 0;
@@ -1072,12 +1085,13 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
             className="gp-card gp-card-gold relative overflow-hidden rounded-3xl p-6">
             <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full blur-3xl" style={{ background: "rgba(0,255,133,0.18)" }} />
             <div className="absolute -left-12 -bottom-12 h-44 w-44 rounded-full blur-3xl" style={{ background: "rgba(201,168,76,0.12)" }} />
-            <div className="relative z-[1] text-[10px] font-mono uppercase tracking-[0.25em] text-muted mb-2">Total funding · your book</div>
-            <CountMoney value={t.teamDeposits} className="gp-display gp-num relative z-[1] text-[clamp(40px,13vw,68px)] leading-none font-bold text-accent" style={{ textShadow: "0 0 40px #00FF8540" }} />
+            <div className="relative z-[1] text-[10px] font-mono uppercase tracking-[0.25em] text-muted mb-2">Total funded · your whole book</div>
+            <CountMoney value={totalFunded} className="gp-display gp-num relative z-[1] text-[clamp(40px,13vw,68px)] leading-none font-bold text-accent" style={{ textShadow: "0 0 40px #00FF8540" }} />
+            <div className="relative z-[1] mt-1 text-[12px] text-muted">across {fundedN} funded account{fundedN === 1 ? "" : "s"} · summed from every client</div>
             <div className="relative z-[1] mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-              <span className="text-muted">Deposits <span className="text-text font-semibold">{t.depositCount != null ? t.depositCount.toLocaleString() : "—"}</span></span>
-              <span className="text-muted">Withdrawn <span className="text-red font-semibold">{money(t.teamWithdrawals)}</span></span>
-              <span className="text-muted">Net in <span className="text-accent font-semibold">{money(t.netFunding)}</span></span>
+              <span className="text-muted">Deposited <span className="text-text font-semibold">{money(depositsTotal)}</span></span>
+              <span className="text-muted">Withdrawn <span className="text-red font-semibold">{money(withdrawalsTotal)}</span></span>
+              <span className="text-muted">Net in <span className="text-accent font-semibold">{money(netFundingTotal)}</span></span>
             </div>
           </motion.div>
 
@@ -1095,8 +1109,8 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
             <BKpi label="Trading" value={String(t.trading ?? "—")} tone="#4a9eff" delay={0.1} />
           </div>
           <div className="grid grid-cols-3 gap-2.5">
-            <BKpi label="Live balance" value={money(t.totalBalance)} tone="#00FF85" delay={0} />
-            <BKpi label="Total volume" value={volFmt(t.totalVolume)} tone="#4a9eff" delay={0.05} />
+            <BKpi label="Live balance" value={money(totalFunded)} tone="#00FF85" delay={0} />
+            <BKpi label="Total volume" value={volFmt(bookVolume || t.totalVolume)} tone="#4a9eff" delay={0.05} />
             <BKpi label="Pay / lot" value={money(t.payPerLot)} tone="#C9A84C" delay={0.1} />
           </div>
           <div className="text-[11px] text-muted/60 px-1">Funding, deposits and withdrawals read from your Livv Team reports; commission from your IB dashboard — every hour.</div>
@@ -1150,8 +1164,8 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
 
           <div className="grid grid-cols-3 gap-2.5">
             <BKpi label="Clients" value={String(rosterN)} tone="#F5F5F5" delay={0} />
-            <BKpi label="Total funded" value={money(t.totalBalance)} tone="#00FF85" delay={0.05} />
-            <BKpi label="Volume" value={volFmt(t.totalVolume)} tone="#4a9eff" delay={0.1} />
+            <BKpi label="Total funded" value={money(totalFunded)} tone="#00FF85" delay={0.05} />
+            <BKpi label="Volume" value={volFmt(bookVolume || t.totalVolume)} tone="#4a9eff" delay={0.1} />
           </div>
 
           {hasHistory && (topGrowth.length > 0 || newFunded.length > 0 || withdrew.length > 0) && (
@@ -1186,9 +1200,11 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/[0.06] flex-wrap">
               <div className="gp-display text-text font-semibold text-sm">Your book <span className="text-muted font-normal">({sorted.length})</span></div>
               <div className="flex items-center gap-1.5 flex-wrap">
-                {(["all", "funded", "unfunded", "ready"] as const).map((f) => (
-                  <button key={f} onClick={() => setFilter(f)} className={chip(filter === f)}>{f === "all" ? "All" : f === "funded" ? "Funded" : f === "unfunded" ? "Not funded" : "Ready"}</button>
-                ))}
+                {(["all", "funded", "unfunded", "trading", "ready"] as const).map((f) => {
+                  const cnt = f === "all" ? all.length : f === "funded" ? fundedN : f === "unfunded" ? unfundedN : f === "trading" ? tradingN : ready.length;
+                  const lbl = f === "all" ? "All" : f === "funded" ? "Funded" : f === "unfunded" ? "Not funded" : f === "trading" ? "Trading" : "Ready";
+                  return <button key={f} onClick={() => setFilter(f)} className={chip(filter === f)}>{lbl} <span className="opacity-55">{cnt}</span></button>;
+                })}
                 <span className="w-px h-4 bg-white/10 mx-0.5" />
                 {(["volume", "growth", "balance", "commission", "name"] as const).map((s) => (
                   <button key={s} onClick={() => setSortBy(s)} className={chip(sortBy === s)}>{s === "balance" ? "funded $" : s === "growth" ? "▲ week" : s}</button>
@@ -1747,7 +1763,6 @@ export default function TrackPage() {
                     </div>
                   </div>
                 </div>
-                <HealthStrip health={health} snap={snap} broker={broker} nowTs={nowTs} compact />
                 <div className="gp-card rounded-2xl p-4">
                   <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted mb-2">What moved</div>
                   {wins.length ? <div className="space-y-1.5">{wins.map((w, i) => <div key={i} className="text-[13px] text-text/90">{w}</div>)}</div>
@@ -1781,7 +1796,7 @@ export default function TrackPage() {
               <div className="space-y-5">
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="gp-card rounded-xl p-3"><div className="text-[10px] font-mono uppercase text-muted">States</div><div className="gp-display text-2xl font-black text-accent">{ranked.length}</div></div>
-                  <div className="gp-card rounded-xl p-3"><div className="text-[10px] font-mono uppercase text-muted">Top state</div><div className="gp-display text-2xl font-black text-text">{ranked[0]?.[0] ?? "—"}</div></div>
+                  <div className="gp-card rounded-xl p-3"><div className="text-[10px] font-mono uppercase text-muted">Top state</div><div className="gp-display text-lg font-black text-text leading-tight truncate">{ranked[0] ? stateName(ranked[0][0]) : "—"}</div></div>
                   <div className="gp-card rounded-xl p-3"><div className="text-[10px] font-mono uppercase text-muted">No state</div><div className="gp-display text-2xl font-black text-muted">{noState}</div></div>
                 </div>
                 <div className="gp-card rounded-2xl p-3 sm:p-4">
@@ -1817,8 +1832,7 @@ export default function TrackPage() {
                   <div className="gp-card rounded-2xl p-2">
                     {ranked.map(([st, b]) => (
                       <button key={st} onClick={() => setMapState(st)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/[0.03] transition-colors">
-                        <span className="gp-display font-bold text-text w-8 text-left">{st}</span>
-                        <span className="text-[12px] text-muted w-28 text-left truncate hidden sm:block">{stateName(st)}</span>
+                        <span className="gp-display font-semibold text-text w-32 sm:w-40 text-left truncate">{stateName(st)}</span>
                         <span className="flex-1 h-2 rounded-full bg-white/[0.05] overflow-hidden"><span className="block h-full rounded-full" style={{ width: `${(b.total / maxC) * 100}%`, background: "#00FF85" }} /></span>
                         <span className="gp-num text-text font-bold w-8 text-right">{b.total}</span>
                       </button>
@@ -2046,18 +2060,27 @@ function HealthStrip({ health, snap, broker, nowTs, compact }: { health: Record<
   const anyStale = srcs.some((s) => s.stale);
 
   if (compact) {
+    // One quiet line: when everything's fresh it just says so; when a source
+    // falls behind it names that source (full name) so you know what to check.
+    const stale = srcs.filter((s) => s.stale);
+    const freshest = Math.max(0, ...srcs.map((s) => s.lastOk || 0));
+    if (stale.length === 0) {
+      return (
+        <div className="flex items-center gap-1.5 mb-4 text-[11px] font-mono text-muted" title="1House book, 1House earnings and Livv broker are all syncing on schedule.">
+          <span className="health-live" style={{ width: 7, height: 7, borderRadius: 99, background: C_1H, display: "inline-block", boxShadow: `0 0 6px ${C_1H}` }} />
+          <span>All data live</span>
+          {freshest > 0 && <span className="text-muted/60">· synced {agoLabel(freshest)}</span>}
+        </div>
+      );
+    }
     return (
       <div className="flex items-center gap-2 mb-4 flex-wrap">
-        {srcs.map((s) => {
-          const dot = s.status === "live" ? s.color : s.status === "stale" ? C_RED : C_MUTE;
-          return (
-            <div key={s.id} className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.02] px-2.5 py-1" title={`${s.label} · last good pull ${agoLabel(s.lastOk)}`}>
-              <span className={s.status === "live" ? "health-live" : ""} style={{ width: 7, height: 7, borderRadius: 99, background: dot, display: "inline-block", boxShadow: s.status === "live" ? `0 0 6px ${dot}` : "none" }} />
-              <span className="text-[10px] font-mono text-muted">{s.label.replace("1House ", "1H ")}</span>
-              {s.stale && <span className="text-[9px] font-mono text-red">stale</span>}
-            </div>
-          );
-        })}
+        {stale.map((s) => (
+          <div key={s.id} className="flex items-center gap-1.5 rounded-full border border-red/25 bg-red/[0.06] px-2.5 py-1" title={`${s.label} last synced ${agoLabel(s.lastOk)}`}>
+            <span style={{ width: 7, height: 7, borderRadius: 99, background: C_RED, display: "inline-block" }} />
+            <span className="text-[10px] font-mono text-red">{s.label} stale · {agoLabel(s.lastOk)}</span>
+          </div>
+        ))}
       </div>
     );
   }
@@ -2271,7 +2294,7 @@ function TrendsView({ history, snap }: { history: HistPoint[]; snap: Snapshot | 
           <TrendChart label="Available commission" sublabel="ready to withdraw" points={ser("bkAvail")} color={C_BK} fmt={usd} />
           <TrendChart label="Funded clients" sublabel="live, funded accounts" points={ser("bkFunded")} color={C_BK} fmt={intF} />
           <TrendChart label="Trading clients" sublabel="active volume" points={ser("bkTrading")} color={C_BK} fmt={intF} />
-          <TrendChart label="Net funding" sublabel="deposits − withdrawals" points={ser("bkNet")} color={C_BK} fmt={usd} />
+          <TrendChart label="Total funded" sublabel="live balance across the book" points={ser("bkBalance")} color={C_BK} fmt={usd} />
         </div>
       </section>
 
