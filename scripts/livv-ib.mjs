@@ -25,6 +25,7 @@ async function main() {
   let snap = null;
   let clients = [];
   let reports = { deposits: { total: 0, byKey: {}, count: 0 }, withdrawals: { total: 0, byKey: {}, count: 0 } };
+  let pageTotals = { teamDeposit: null, teamWithdraw: null };
   try {
     // 1) login
     await page.goto(BASE, { waitUntil: "domcontentloaded", timeout: 60000 }).catch(() => {});
@@ -134,7 +135,7 @@ async function main() {
     // 3b-ii) the headline "Team Deposit" / "Team Withdraw" totals shown on the
     // clients page — read the exact displayed figures (what Jay sees), so the
     // app's Total Deposits matches Livv to the cent instead of re-summing rows.
-    const pageTotals = await page.evaluate(() => {
+    pageTotals = await page.evaluate(() => {
       const dollar = (s) => { const m = String(s == null ? "" : s).replace(/,/g, "").match(/-?\$?\s*(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : null; };
       const find = (re) => {
         // DOM: a leaf node whose text is the label, climb to the nearest $ amount.
