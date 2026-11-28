@@ -105,6 +105,78 @@ async function sendPush(r, title, body, url, hashKey) {
   return sent;
 }
 
+// ── BUSINESS-TRACKER HISTORY + SOURCE HEALTH ────────────────────────────────
+// A single day-keyed history hash lets /track show momentum over time and lets
+// the forecast project a landing point — without changing how any snapshot is
+// stored. Each source merges only its own fields into today's point, so a
+// partial pull never clobbers the rest of the day. Health records the last
+// good pull per source so staleness (a silently failing scraper) is visible
+// and can page Jay instead of going unnoticed.
+const HIST_KEY = 'gp:track:hist:v1';
+const HEALTH_KEY = 'gp:track:health:v1';
+const HIST_KEEP = 220; // days retained
+async function recordHist(r, patch) {
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    let cur = {};
+    try { cur = JSON.parse((await r.hget(HIST_KEY, day)) || '{}') || {}; } catch (e) {}
+    const next = Object.assign({}, cur, { d: day, t: Date.now() });
+    for (const k in patch) {
+      const v = patch[k];
+      if (v == null) continue;
+      if (typeof v === 'number' && !isFinite(v)) continue;
+      next[k] = v;
+    }
+    await r.hset(HIST_KEY, day, JSON.stringify(next));
+    try {
+      const keys = await r.hkeys(HIST_KEY);
+      if (keys && keys.length > HIST_KEEP) { keys.sort(); const drop = keys.slice(0, keys.length - HIST_KEEP); if (drop.length) await r.hdel(HIST_KEY, ...drop); }
+    } catch (e) {}
+  } catch (e) {}
+}
+async function recordHealth(r, source, ok, note) {
+  try {
+    const now = Date.now();
+    let cur = {};
+    try { cur = JSON.parse((await r.hget(HEALTH_KEY, source)) || '{}') || {}; } catch (e) {}
+    const next = { source: source, lastTry: now, ok: !!ok, note: String(note || ''), lastOk: ok ? now : (cur.lastOk || 0) };
+    await r.hset(HEALTH_KEY, source, JSON.stringify(next));
+  } catch (e) {}
+}
+// Stale thresholds (hours since last good pull) per source. The scrapers run
+// hourly (the broker several times an hour), so these allow for GitHub dropping
+// a few scheduled runs before we treat a source as broken.
+const HEALTH_STALE_H = { business: 6, earnings: 18, broker: 6 };
+const HEALTH_LABEL = { business: '1House book', earnings: '1House earnings', broker: 'Livv broker' };
+async function checkHealthAndAlert(r) {
+  try {
+    let h = {};
+    try { h = (await r.hgetall(HEALTH_KEY)) || {}; } catch (e) { return; }
+    let alerted = {};
+    try { alerted = JSON.parse((await r.get('gp:track:health:alerted')) || '{}') || {}; } catch (e) {}
+    const now = Date.now();
+    let changed = false;
+    for (const src of Object.keys(HEALTH_STALE_H)) {
+      let rec = null;
+      try { rec = JSON.parse(h[src] || 'null'); } catch (e) {}
+      const lastOk = rec && rec.lastOk ? rec.lastOk : 0;
+      const ageH = lastOk ? (now - lastOk) / 3600000 : 9999;
+      const stale = ageH > HEALTH_STALE_H[src];
+      const prev = alerted[src] || { stale: false, ts: 0 };
+      if (stale && (!prev.stale || (now - (prev.ts || 0)) > 12 * 3600000)) {
+        const hrs = lastOk ? Math.round(ageH) : null;
+        const when = hrs == null ? 'never' : (hrs >= 24 ? Math.round(hrs / 24) + 'd ago' : hrs + 'h ago');
+        await sendPush(r, '⚠️ ' + HEALTH_LABEL[src] + ' data is stale', 'Last good pull ' + when + '. The scraper may be failing — check /track.', '/track', OKEY).catch(() => {});
+        alerted[src] = { stale: true, ts: now }; changed = true;
+      } else if (!stale && prev.stale) {
+        await sendPush(r, '✅ ' + HEALTH_LABEL[src] + ' is back', 'Fresh data is flowing again.', '/track', OKEY).catch(() => {});
+        alerted[src] = { stale: false, ts: now }; changed = true;
+      }
+    }
+    if (changed) { try { await r.set('gp:track:health:alerted', JSON.stringify(alerted)); } catch (e) {} }
+  } catch (e) {}
+}
+
 async function postChat(r, text) {
   const msg = { id: Date.now() + Math.floor(Math.random() * 999), user: AUTHOR, text: text, ts: Date.now() };
   await r.rpush(KEY, JSON.stringify(msg));
@@ -687,6 +759,10 @@ module.exports = async function handler(req, res) {
         };
         try { await r.set(TKEY, JSON.stringify(record)); }
         catch (e) { return res.status(200).json({ ok: false, error: 'store_failed' }); }
+        const hc = record.counts || {};
+        const hn = (v) => { const x = Number(v); return isFinite(x) ? x : undefined; };
+        await recordHist(r, { active: hn(hc.active), inactive: hn(hc.inactive), lapsed: hn(hc.lapsed), total: hn(hc.total), withPhone: hn(hc.withPhone), due: hn(hc.due != null ? hc.due : hc.dueThisWeek), earnings: (record.goal && typeof record.goal.earnings === 'number') ? record.goal.earnings : undefined });
+        await recordHealth(r, 'business', true, record.source);
         return res.status(200).json({ ok: true, stored: record.members.length, updatedAt: record.updatedAt });
       }
       // SET the viewer passcode (admin only). Stored in Redis, never in source.
@@ -725,8 +801,12 @@ module.exports = async function handler(req, res) {
       try { geo = JSON.parse((await r.get('gp:track:geo')) || '{}') || {}; } catch (e) { geo = {}; }
       let broker = null;
       try { broker = JSON.parse((await r.get('gp:broker:v1')) || 'null'); } catch (e) { broker = null; }
+      let history = [];
+      try { const hh = (await r.hgetall(HIST_KEY)) || {}; history = Object.keys(hh).map((d) => { try { return JSON.parse(hh[d]); } catch (e) { return null; } }).filter(Boolean).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)); } catch (e) { history = []; }
+      let health = {};
+      try { const he = (await r.hgetall(HEALTH_KEY)) || {}; for (const s in he) { try { health[s] = JSON.parse(he[s]); } catch (e) {} } } catch (e) { health = {}; }
       res.setHeader('Cache-Control', 'no-store');
-      return res.status(200).json({ ok: true, snapshot: rec, marks: marks, tree: tree, geo: geo, broker: broker });
+      return res.status(200).json({ ok: true, snapshot: rec, marks: marks, tree: tree, geo: geo, broker: broker, history: history, health: health });
     }
 
     // ── LIVE REFRESH KICK — pull fresh data on demand (page open / manual / cron) ──
@@ -804,6 +884,7 @@ module.exports = async function handler(req, res) {
         } else { out.business = 'recent'; }
       } catch (e) { out.business = 'error'; }
 
+      try { await checkHealthAndAlert(r); } catch (e) {}
       res.setHeader('Cache-Control', 'no-store');
       return res.status(200).json(out);
     }
@@ -920,6 +1001,8 @@ module.exports = async function handler(req, res) {
         };
         try { await r.set(BKEY, JSON.stringify(record)); }
         catch (e) { return res.status(200).json({ ok: false, error: 'store_failed' }); }
+        await recordHist(r, { bkAvail: totals.availableCommission, bkMonthly: totals.monthlyCommission, bkClients: totals.totalClients, bkFunded: totals.funded, bkTrading: totals.trading, bkBalance: totals.totalBalance, bkNet: totals.netFunding, bkSubs: subIBs.length });
+        await recordHealth(r, 'broker', true, record.source);
         // Alert Jay when available commission rises since the last pull.
         try {
           let prev = null; try { prev = JSON.parse((await r.get('gp:broker:notify:last')) || 'null'); } catch (e2) {}
@@ -962,6 +1045,7 @@ module.exports = async function handler(req, res) {
       if (body.deadline !== undefined) { const d = clean(body.deadline, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) g.deadline = d; }
       rec.goal = g; rec.updatedAt = Date.now();
       try { await r.set('gp:track:v1', JSON.stringify(rec)); } catch (e) { return res.status(200).json({ ok: false, error: 'store_failed' }); }
+      if (typeof g.earnings === 'number') { await recordHist(r, { earnings: g.earnings }); await recordHealth(r, 'earnings', true, 'goal'); }
       res.setHeader('Cache-Control', 'no-store');
       return res.status(200).json({ ok: true, goal: g });
     }
@@ -1276,6 +1360,9 @@ module.exports = async function handler(req, res) {
       const goal = { earnings: prevEarn, target: 10000, perSub: 100, deadline: SPRINT_DEADLINE };
       const record = { updatedAt: now, source: 'auto-1h', counts: { active: active, inactive: inactive, lapsed: lapsed, due: due, withPhone: 0, total: members.length }, goal: goal, members: members.slice(0, 2000) };
       try { await r.set('gp:track:v1', JSON.stringify(record)); await r.set('gp:track:tree', JSON.stringify(tree.slice(0, 5000))); } catch (e) { return res.status(200).json({ ok: false, error: 'store_failed' }); }
+      await recordHist(r, { active: active, inactive: inactive, lapsed: lapsed, total: members.length, due: due, earnings: (goal && typeof goal.earnings === 'number') ? goal.earnings : undefined });
+      await recordHealth(r, 'business', true, 'auto-1h');
+      if (goal && typeof goal.earnings === 'number' && pulledEarnings != null) await recordHealth(r, 'earnings', true, 'auto-1h');
       // 4b) incremental geo — fill real city/state/phone for members that don't have it yet
       //     (new joiners, mostly). Capped per run so the hourly stays fast & hands-off.
       try {
@@ -1482,6 +1569,7 @@ module.exports = async function handler(req, res) {
       let sent = 0;
       for (const n of notifs) { try { sent += await sendPush(r, n.title, n.body, n.url, OKEY); } catch (e) {} }
       try { await r.set('gp:track:notify:last', JSON.stringify({ activeEmails: activeEmails, lapsed: lapsed, count: active, ts: Date.now() })); } catch (e) {}
+      try { await checkHealthAndAlert(r); } catch (e) {}
       res.setHeader('Cache-Control', 'no-store');
       return res.status(200).json({ ok: true, sent: sent, notifs: notifs.length, subsToGo: subsToGo });
     }

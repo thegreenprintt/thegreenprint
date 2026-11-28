@@ -31,6 +31,15 @@ interface BrokerSubIB { name: string; email: string; commission: number; }
 interface BrokerClient { name: string; email: string; phone: string; tradingId: string; balance: number | null; volume: number | null; commission: number | null; deposits?: number | null; withdrawals?: number | null; ibName: string; level: number; funded: boolean; dBalance?: number | null; dVolume?: number | null; wBalance?: number | null; wVolume?: number | null; newFunded?: boolean; }
 interface BrokerTotals { monthlyCommission: number | null; availableCommission: number | null; withdrawnCommission: number | null; clientTransaction: number | null; totalClients: number | null; activeTraders: number | null; ftd: number | null; payPerLot: number | null; roster?: number; funded?: number; unfunded?: number; trading?: number; totalBalance?: number; totalVolume?: number; teamDeposits?: number | null; teamWithdrawals?: number | null; netFunding?: number | null; depositCount?: number | null; withdrawalCount?: number | null; }
 interface Broker { updatedAt: number; source: string; broker: string; model?: string; totals: BrokerTotals; subIBs: BrokerSubIB[]; clients?: BrokerClient[]; baselineDate?: string | null; }
+// Daily momentum point — one per day, merged from the 1House + broker pulls.
+interface HistPoint {
+  d: string; t: number;
+  // 1House book
+  earnings?: number; active?: number; inactive?: number; lapsed?: number; total?: number; due?: number; withPhone?: number;
+  // Livv broker book
+  bkAvail?: number; bkMonthly?: number; bkClients?: number; bkFunded?: number; bkTrading?: number; bkBalance?: number; bkNet?: number; bkSubs?: number;
+}
+interface Health { source: string; lastTry: number; lastOk: number; ok: boolean; note?: string; }
 
 type Stage = "new" | "contacted" | "talking" | "committed" | "closed" | "skip";
 type VoiceKey = "default" | "auntie" | "og" | "homie";
@@ -732,7 +741,7 @@ function NotifyBell() {
   );
 }
 
-type View = "today" | "focus" | "pipeline" | "community" | "due" | "inactive" | "active" | "all" | "broker" | "playbook" | "system";
+type View = "today" | "focus" | "pipeline" | "trends" | "community" | "due" | "inactive" | "active" | "all" | "broker" | "playbook" | "system";
 
 /* ── AI Command: a living read on the board that names your highest-leverage play ── */
 function AICommand({ moves, markFor, openLeads, counts, goal, onTouch }: {
@@ -1261,6 +1270,8 @@ export default function TrackPage() {
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [geo, setGeo] = useState<Record<string, { p?: string; c?: string; s?: string }>>({});
   const [broker, setBroker] = useState<Broker | null>(null);
+  const [history, setHistory] = useState<HistPoint[]>([]);
+  const [health, setHealth] = useState<Record<string, Health>>({});
   const [kicking, setKicking] = useState(false);
 
   const load = useCallback(async (key: string, silent = false) => {
@@ -1273,6 +1284,8 @@ export default function TrackPage() {
       if (Array.isArray(j.tree)) setTree(j.tree);
       if (j.geo && typeof j.geo === "object") setGeo(j.geo);
       setBroker(j.broker && typeof j.broker === "object" ? j.broker : null);
+      if (Array.isArray(j.history)) setHistory(j.history);
+      if (j.health && typeof j.health === "object") setHealth(j.health);
       try { localStorage.setItem(LS_KEY, key); } catch {}
     } catch { if (!silent) setErr("Could not reach the server."); }
     if (!silent) setLoading(false);
@@ -1491,6 +1504,7 @@ export default function TrackPage() {
     { id: "focus", label: "Focus This Week", n: focus.length, group: "Work" },
     { id: "pipeline", label: "Pipeline", n: pipe.worked, group: "Work" },
     { id: "community", label: "Community", n: builders.length, group: "Work" },
+    { id: "trends", label: "Trends", group: "Momentum" },
     { id: "due", label: "Due This Week", n: counts.due, group: "Book" },
     { id: "inactive", label: "Inactive", n: counts.inactive + counts.lapsed, group: "Book" },
     { id: "active", label: "Active", n: counts.active, group: "Book" },
@@ -1499,10 +1513,10 @@ export default function TrackPage() {
     { id: "playbook", label: "Playbook", group: "Win" },
     { id: "system", label: "The System", group: "Win" },
   ];
-  const groups = ["Work", "Book", "Broker", "Win"];
+  const groups = ["Work", "Momentum", "Book", "Broker", "Win"];
   const listViews: View[] = ["due", "inactive", "active", "all"];
   const showHero = view === "today" || view === "focus" || view === "pipeline";
-  const showTiles = view !== "playbook" && view !== "system" && view !== "community" && view !== "broker";
+  const showTiles = view !== "playbook" && view !== "system" && view !== "community" && view !== "broker" && view !== "trends";
   const agoMin = snap?.updatedAt ? Math.max(0, Math.floor((nowTs - snap.updatedAt) / 60000)) : null;
   const brokerAgoMin = broker?.updatedAt ? Math.max(0, Math.floor((nowTs - broker.updatedAt) / 60000)) : null;
   const freshLabel = (m: number | null) => (m == null ? "—" : m === 0 ? "just now" : m < 60 ? m + "m ago" : Math.floor(m / 60) + "h " + (m % 60) + "m ago");
@@ -1558,6 +1572,7 @@ export default function TrackPage() {
                 {view === "today" ? "Your daily method of operation. Work this list top to bottom." :
                   view === "focus" ? "Your ranked lock-in list, work top to bottom." :
                   view === "pipeline" ? "Every member, from first touch to closed." :
+                  view === "trends" ? "Your momentum over time — the 1House book and the Livv broker book, side by side." :
                   view === "playbook" ? "The scripts, the objection handlers, the cadence." :
                   view === "system" ? "The whole machine on one page. Duplicate it anywhere." :
                   `${agoMin != null ? `updated ${agoMin === 0 ? "just now" : agoMin + "m ago"}` : "no data yet"}`}
@@ -1567,6 +1582,8 @@ export default function TrackPage() {
             <button onClick={() => kick(pass, true)} disabled={loading || kicking} className="px-4 py-2.5 rounded-xl border border-white/10 text-xs font-mono hover:border-accent hover:text-accent transition-colors disabled:opacity-50 flex items-center gap-2"><span className={(loading || kicking) ? "inline-block animate-spin" : "inline-block"}>↻</span>{(loading || kicking) ? "Pulling live…" : "Refresh now"}</button>
           </div>
           <div className="lg:hidden mb-5"><NotifyBell /></div>
+
+          <HealthStrip health={health} snap={snap} broker={broker} nowTs={nowTs} compact={view !== "trends"} />
 
           {snap && showHero && (
             <div className={view === "today" ? "" : "hidden lg:block"}>
@@ -1594,6 +1611,7 @@ export default function TrackPage() {
               { id: "all", label: "Roster", icon: "👥" },
             ];
             const moreViews: { id: View; label: string; icon: string }[] = [
+              { id: "trends", label: "Trends", icon: "📊" },
               { id: "community", label: "Community", icon: "🌳" },
               { id: "due", label: "Due This Week", icon: "⏰" },
               { id: "inactive", label: "Inactive", icon: "💤" },
@@ -1816,6 +1834,9 @@ export default function TrackPage() {
             </>
           )}
 
+          {/* TRENDS / MOMENTUM VIEW */}
+          {view === "trends" && <TrendsView history={history} snap={snap} />}
+
           {/* BROKER / IB BOOK VIEW */}
           {view === "broker" && <BrokerView broker={broker} nowTs={nowTs} />}
 
@@ -1831,6 +1852,291 @@ export default function TrackPage() {
       </div>
       <style>{auroraCss}</style>
     </main>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MOMENTUM — source health, trend charts, and the goal forecast.
+   The two books are colour-coded everywhere: 1House = green (--accent),
+   Livv broker = azure (--azure).
+   ═══════════════════════════════════════════════════════════════════════════ */
+const C_1H = "#00FF85";
+const C_BK = "#4A9EFF";
+const C_GOLD = "#C9A84C";
+const C_RED = "#FF4444";
+const C_MUTE = "#6b6b6b";
+
+function agoLabel(ms: number | null | undefined): string {
+  if (!ms) return "never";
+  const m = Math.max(0, Math.floor((Date.now() - ms) / 60000));
+  if (m < 1) return "just now";
+  if (m < 60) return m + "m ago";
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + "h ago";
+  const d = Math.floor(h / 24);
+  return d + "d ago";
+}
+
+/* ── Source Health strip: is each pull actually fresh? ─────────────────────── */
+function HealthStrip({ health, snap, broker, nowTs, compact }: { health: Record<string, Health>; snap: Snapshot | null; broker: Broker | null; nowTs: number; compact?: boolean }) {
+  // Prefer the server's per-source health record; fall back to the snapshot/broker
+  // timestamps so the strip still works before any history has accrued.
+  const srcs = useMemo(() => {
+    const biz = health["business"];
+    const earn = health["earnings"];
+    const bk = health["broker"];
+    const bizOk = biz?.lastOk || snap?.updatedAt || 0;
+    const earnOk = earn?.lastOk || (snap?.goal && typeof snap.goal.earnings === "number" ? snap?.updatedAt : 0) || 0;
+    const bkOk = bk?.lastOk || broker?.updatedAt || 0;
+    const staleH: Record<string, number> = { business: 6, earnings: 18, broker: 6 };
+    const mk = (id: string, label: string, color: string, lastOk: number) => {
+      const ageH = lastOk ? (nowTs - lastOk) / 3600000 : 9999;
+      const stale = ageH > staleH[id];
+      return { id, label, color, lastOk, stale, status: !lastOk ? "none" : stale ? "stale" : "live" };
+    };
+    return [
+      mk("business", "1House book", C_1H, bizOk),
+      mk("earnings", "1House earnings", C_1H, earnOk),
+      mk("broker", "Livv broker", C_BK, bkOk),
+    ];
+  }, [health, snap, broker, nowTs]);
+
+  const anyStale = srcs.some((s) => s.stale);
+
+  if (compact) {
+    return (
+      <div className="flex items-center gap-2 mb-4 flex-wrap">
+        {srcs.map((s) => {
+          const dot = s.status === "live" ? s.color : s.status === "stale" ? C_RED : C_MUTE;
+          return (
+            <div key={s.id} className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.02] px-2.5 py-1" title={`${s.label} · last good pull ${agoLabel(s.lastOk)}`}>
+              <span className={s.status === "live" ? "health-live" : ""} style={{ width: 7, height: 7, borderRadius: 99, background: dot, display: "inline-block", boxShadow: s.status === "live" ? `0 0 6px ${dot}` : "none" }} />
+              <span className="text-[10px] font-mono text-muted">{s.label.replace("1House ", "1H ")}</span>
+              {s.stale && <span className="text-[9px] font-mono text-red">stale</span>}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mb-5">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted">Source health</span>
+        {anyStale && <span className="text-[10px] font-mono text-red">⚠️ a source is stale — you'll get a push if it stays down</span>}
+      </div>
+      <div className="grid grid-cols-3 gap-2.5">
+        {srcs.map((s) => {
+          const dot = s.status === "live" ? s.color : s.status === "stale" ? C_RED : C_MUTE;
+          return (
+            <div key={s.id} className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2.5">
+              <div className="flex items-center gap-1.5">
+                <span className={s.status === "live" ? "health-live" : ""} style={{ width: 8, height: 8, borderRadius: 99, background: dot, display: "inline-block", boxShadow: s.status === "live" ? `0 0 7px ${dot}` : "none" }} />
+                <span className="text-[11px] font-semibold text-text/85">{s.label}</span>
+              </div>
+              <div className="text-[11px] font-mono mt-1" style={{ color: s.stale ? C_RED : "var(--muted)" }}>{s.status === "none" ? "no pull yet" : (s.stale ? "stale · " : "") + agoLabel(s.lastOk)}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ── TrendChart: one series over time. Inline SVG, hover crosshair+tooltip. ── */
+type TPoint = { d: string; v: number };
+function TrendChart({ label, sublabel, points, color, fmt, invert }: { label: string; sublabel?: string; points: TPoint[]; color: string; fmt?: (n: number) => string; invert?: boolean }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const format = fmt || ((n: number) => Math.round(n).toLocaleString());
+  const W = 600, H = 150, padL = 6, padR = 6, padT = 16, padB = 18;
+  const pts = points.filter((p) => p && typeof p.v === "number" && isFinite(p.v));
+  const n = pts.length;
+
+  if (n < 2) {
+    const cur = n === 1 ? pts[0].v : null;
+    return (
+      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.015] p-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <div><div className="text-[12px] font-semibold text-text/85">{label}</div>{sublabel && <div className="text-[10px] font-mono text-muted mt-0.5">{sublabel}</div>}</div>
+          {cur != null && <div className="gp-display text-xl font-black tabular-nums" style={{ color }}>{format(cur)}</div>}
+        </div>
+        <div className="h-[90px] flex items-center justify-center text-[11px] font-mono text-muted/70">building history — fills in as the pulls run</div>
+      </div>
+    );
+  }
+
+  const vals = pts.map((p) => p.v);
+  let min = Math.min(...vals), max = Math.max(...vals);
+  if (min === max) { min = min - 1; max = max + 1; }
+  const span = max - min;
+  const x = (i: number) => padL + (i / (n - 1)) * (W - padL - padR);
+  const y = (v: number) => padT + (1 - (v - min) / span) * (H - padT - padB);
+  const line = pts.map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
+  const area = `${line} L${x(n - 1).toFixed(1)},${(H - padB).toFixed(1)} L${x(0).toFixed(1)},${(H - padB).toFixed(1)} Z`;
+  const first = vals[0], last = vals[n - 1];
+  const delta = last - first;
+  const good = invert ? delta < 0 : delta > 0;
+  const deltaColor = delta === 0 ? C_MUTE : good ? C_1H : C_RED;
+  const gid = "g_" + label.replace(/[^a-z0-9]/gi, "");
+
+  const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const fx = (e.clientX - rect.left) / rect.width;
+    let idx = Math.round(fx * (n - 1));
+    idx = Math.max(0, Math.min(n - 1, idx));
+    setHover(idx);
+  };
+  const hp = hover != null ? pts[hover] : null;
+
+  return (
+    <div className="rounded-2xl border border-white/[0.07] bg-white/[0.015] p-4" ref={wrapRef}>
+      <div className="flex items-baseline justify-between gap-2 mb-1.5">
+        <div><div className="text-[12px] font-semibold text-text/85">{label}</div>{sublabel && <div className="text-[10px] font-mono text-muted mt-0.5">{sublabel}</div>}</div>
+        <div className="text-right">
+          <div className="gp-display text-xl font-black tabular-nums leading-none" style={{ color }}>{format(last)}</div>
+          <div className="text-[10px] font-mono mt-1" style={{ color: deltaColor }}>{delta === 0 ? "flat" : (delta > 0 ? "▲ " : "▼ ") + format(Math.abs(delta))} · {n}d</div>
+        </div>
+      </div>
+      <div className="relative">
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full" style={{ height: 96, display: "block", touchAction: "none" }}
+          onPointerMove={onMove} onPointerLeave={() => setHover(null)} onPointerDown={onMove}>
+          <defs>
+            <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity="0.22" />
+              <stop offset="100%" stopColor={color} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <line x1={padL} y1={H - padB} x2={W - padR} y2={H - padB} stroke="#ffffff" strokeOpacity="0.07" strokeWidth="1" />
+          <path d={area} fill={`url(#${gid})`} />
+          <path d={line} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          {hp && (
+            <g>
+              <line x1={x(hover!)} y1={padT - 6} x2={x(hover!)} y2={H - padB} stroke="#ffffff" strokeOpacity="0.18" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+              <circle cx={x(hover!)} cy={y(hp.v)} r="4.5" fill={color} stroke="#0b0b0b" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+            </g>
+          )}
+        </svg>
+        {hp && (
+          <div className="pointer-events-none absolute -top-1 bg-[#0b0b0b] border border-white/15 rounded-lg px-2 py-1 shadow-lg" style={{ left: `calc(${(hover! / (n - 1)) * 100}% )`, transform: `translateX(${hover! < n / 2 ? "6px" : "calc(-100% - 6px)"})` }}>
+            <div className="text-[11px] font-bold tabular-nums" style={{ color }}>{format(hp.v)}</div>
+            <div className="text-[9px] font-mono text-muted whitespace-nowrap">{hp.d.slice(5)}</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ── Forecast: given the recent run-rate, where does the sprint land? ──────── */
+function Forecast({ history, snap }: { history: HistPoint[]; snap: Snapshot | null }) {
+  const goal = snap?.goal;
+  const target = goal?.target ?? 10000;
+  const perSub = goal?.perSub ?? 100;
+  const current = (goal && typeof goal.earnings === "number") ? goal.earnings : null;
+  const daysLeft = Math.max(0, Math.ceil((new Date(SPRINT_DEADLINE + "T23:59:59").getTime() - Date.now()) / DAY));
+
+  // Recent run-rate from the last ≤14 earnings points that actually moved in time.
+  const earnSeries = useMemo(() => history.map((p) => ({ d: p.d, v: p.earnings })).filter((p): p is TPoint => typeof p.v === "number"), [history]);
+  const rate = useMemo(() => {
+    if (earnSeries.length < 2) return null;
+    const win = earnSeries.slice(-14);
+    const a = win[0], b = win[win.length - 1];
+    const days = Math.max(1, (new Date(b.d + "T12:00:00").getTime() - new Date(a.d + "T12:00:00").getTime()) / DAY);
+    if (days <= 0) return null;
+    return (b.v - a.v) / days; // $/day
+  }, [earnSeries]);
+
+  const subsToGo = current != null ? Math.max(0, Math.ceil((target - current) / perSub)) : null;
+  const requiredPerDay = current != null ? Math.max(0, (target - current) / Math.max(1, daysLeft)) : null;
+  const requiredSubsDay = requiredPerDay != null ? requiredPerDay / perSub : null;
+  const projected = (current != null && rate != null) ? current + rate * daysLeft : null;
+  const willHit = projected != null ? projected >= target : null;
+
+  return (
+    <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[rgba(0,255,133,.05)] to-transparent p-4 sm:p-5">
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-accent/80">Forecast · ${(target / 1000)}K by {SPRINT_DEADLINE_LABEL}</span>
+        <span className="text-[11px] font-mono text-muted">{daysLeft} day{daysLeft === 1 ? "" : "s"} left</span>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div>
+          <div className="text-[10px] font-mono uppercase tracking-wider text-muted">Now</div>
+          <div className="gp-display text-2xl font-black tabular-nums" style={{ color: C_1H }}>{current != null ? usd(current) : "—"}</div>
+        </div>
+        <div>
+          <div className="text-[10px] font-mono uppercase tracking-wider text-muted">Subs to go</div>
+          <div className="gp-display text-2xl font-black tabular-nums text-gold">{subsToGo ?? "—"}</div>
+        </div>
+        <div>
+          <div className="text-[10px] font-mono uppercase tracking-wider text-muted">Need / day</div>
+          <div className="gp-display text-2xl font-black tabular-nums text-text">{requiredSubsDay != null ? (Math.ceil(requiredSubsDay) + " sub" + (Math.ceil(requiredSubsDay) === 1 ? "" : "s")) : "—"}</div>
+        </div>
+        <div>
+          <div className="text-[10px] font-mono uppercase tracking-wider text-muted">Projected</div>
+          <div className="gp-display text-2xl font-black tabular-nums" style={{ color: willHit == null ? "var(--text)" : willHit ? C_1H : C_RED }}>{projected != null ? usd(projected) : "—"}</div>
+        </div>
+      </div>
+      <div className="mt-3 text-[12px] leading-relaxed" style={{ color: "var(--muted)" }}>
+        {current == null ? (
+          "Set your current 1House earnings (on Today) and the forecast locks in."
+        ) : rate == null ? (
+          <>Not enough history to project a pace yet — the line fills in as the nightly pulls run. You need <span className="text-gold font-semibold">{subsToGo} more sub{subsToGo === 1 ? "" : "s"}</span> in <span className="text-text font-semibold">{daysLeft} day{daysLeft === 1 ? "" : "s"}</span>.</>
+        ) : willHit ? (
+          <>📈 At your current pace (~{usd(rate)}/day) you land around <span className="font-semibold" style={{ color: C_1H }}>{usd(projected!)}</span> — <span className="font-semibold" style={{ color: C_1H }}>on track</span> to clear ${(target / 1000)}K. Keep the foot down.</>
+        ) : (
+          <>⚡ At ~{usd(rate)}/day you&apos;d land near <span className="font-semibold text-text">{usd(projected!)}</span>, short of ${(target / 1000)}K. To make it you need <span className="font-semibold text-gold">{requiredSubsDay != null ? Math.ceil(requiredSubsDay) : "—"} sub{requiredSubsDay != null && Math.ceil(requiredSubsDay) === 1 ? "" : "s"}/day</span> for the last {daysLeft} day{daysLeft === 1 ? "" : "s"}.</>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ── TrendsView: the momentum tab — both books, side by side ───────────────── */
+function TrendsView({ history, snap }: { history: HistPoint[]; snap: Snapshot | null }) {
+  const ser = (key: keyof HistPoint): TPoint[] => history.map((p) => ({ d: p.d, v: p[key] as number })).filter((p) => typeof p.v === "number" && isFinite(p.v as number));
+  const intF = (n: number) => Math.round(n).toLocaleString();
+  const nDays = history.length;
+
+  return (
+    <div className="space-y-6">
+      <Forecast history={history} snap={snap} />
+
+      {/* 1HOUSE BOOK */}
+      <section>
+        <div className="flex items-center gap-2 mb-3">
+          <span style={{ width: 10, height: 10, borderRadius: 99, background: C_1H, display: "inline-block", boxShadow: `0 0 8px ${C_1H}` }} />
+          <h2 className="gp-display text-lg font-bold text-text">1House book</h2>
+          <span className="text-[10px] font-mono text-muted">the network</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <TrendChart label="Earnings → $10K" sublabel="lifetime commissions" points={ser("earnings")} color={C_1H} fmt={usd} />
+          <TrendChart label="Active subscribers" sublabel="paid & current" points={ser("active")} color={C_1H} fmt={intF} />
+          <TrendChart label="Total roster" sublabel="everyone in the book" points={ser("total")} color={C_1H} fmt={intF} />
+          <TrendChart label="Lapsed / past due" sublabel="lower is better" points={ser("lapsed")} color={C_GOLD} fmt={intF} invert />
+        </div>
+      </section>
+
+      {/* BROKER BOOK */}
+      <section>
+        <div className="flex items-center gap-2 mb-3">
+          <span style={{ width: 10, height: 10, borderRadius: 99, background: C_BK, display: "inline-block", boxShadow: `0 0 8px ${C_BK}` }} />
+          <h2 className="gp-display text-lg font-bold text-text">Livv broker book</h2>
+          <span className="text-[10px] font-mono text-muted">the trading side</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <TrendChart label="Available commission" sublabel="ready to withdraw" points={ser("bkAvail")} color={C_BK} fmt={usd} />
+          <TrendChart label="Funded clients" sublabel="live, funded accounts" points={ser("bkFunded")} color={C_BK} fmt={intF} />
+          <TrendChart label="Trading clients" sublabel="active volume" points={ser("bkTrading")} color={C_BK} fmt={intF} />
+          <TrendChart label="Net funding" sublabel="deposits − withdrawals" points={ser("bkNet")} color={C_BK} fmt={usd} />
+        </div>
+      </section>
+
+      <div className="text-[11px] font-mono text-muted/70 text-center pt-1">
+        {nDays < 2 ? "History starts today — your charts grow a point with every nightly pull." : `${nDays} day${nDays === 1 ? "" : "s"} of history · one point per day`}
+      </div>
+    </div>
   );
 }
 
