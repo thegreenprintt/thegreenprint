@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } fr
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { stateFromPhone, stateName } from "./areacodes";
+import { US_MAP } from "./usmap";
 
 /* ───────────────────────────────────────────────────────────────────────────
    /track — The Greenprint Business Command Center (private)
@@ -1253,22 +1254,11 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
   );
 }
 
-/* ── US tile-grid map: a stylized geographic grid, each state a labeled cell ── */
-const STATE_GRID: Record<string, [number, number]> = {
-  AK: [0, 0], ME: [0, 11],
-  VT: [1, 10], NH: [1, 11],
-  WA: [2, 0], ID: [2, 1], MT: [2, 2], ND: [2, 3], MN: [2, 4], IL: [2, 5], WI: [2, 6], MI: [2, 8], NY: [2, 9], RI: [2, 10], MA: [2, 11],
-  OR: [3, 0], NV: [3, 1], WY: [3, 2], SD: [3, 3], IA: [3, 4], IN: [3, 5], OH: [3, 6], PA: [3, 7], NJ: [3, 8], CT: [3, 9],
-  CA: [4, 0], UT: [4, 1], CO: [4, 2], NE: [4, 3], MO: [4, 4], KY: [4, 5], WV: [4, 6], VA: [4, 7], MD: [4, 8], DE: [4, 9],
-  AZ: [5, 1], NM: [5, 2], KS: [5, 3], AR: [5, 4], TN: [5, 5], NC: [5, 6], SC: [5, 7], DC: [5, 8],
-  OK: [6, 3], LA: [6, 4], MS: [6, 5], AL: [6, 6], GA: [6, 7],
-  HI: [7, 0], TX: [7, 3], FL: [7, 8],
-};
-const GRID_ROWS = 8, GRID_COLS = 12;
+/* ── Resolve a member to a US state (from geo, else area code) ──────────────── */
 function stateOf(m: Member): string | null {
-  if (m.state && STATE_GRID[m.state]) return m.state;
+  if (m.state && US_MAP.paths[m.state]) return m.state;
   const s = stateFromPhone(m.phone || "");
-  return s && STATE_GRID[s] ? s : null;
+  return s && US_MAP.paths[s] ? s : null;
 }
 
 export default function TrackPage() {
@@ -1795,19 +1785,22 @@ export default function TrackPage() {
                   <div className="gp-card rounded-xl p-3"><div className="text-[10px] font-mono uppercase text-muted">No state</div><div className="gp-display text-2xl font-black text-muted">{noState}</div></div>
                 </div>
                 <div className="gp-card rounded-2xl p-3 sm:p-4">
-                  <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted mb-3">Book by state — tap to work it</div>
-                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_COLS},minmax(0,1fr))`, gridTemplateRows: `repeat(${GRID_ROWS},1fr)`, gap: 3 }}>
-                    {Object.entries(STATE_GRID).map(([st, [r, c]]) => {
+                  <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted mb-2">Book by state — tap a state</div>
+                  <svg viewBox={`0 0 ${US_MAP.W} ${US_MAP.H}`} className="w-full h-auto block" style={{ touchAction: "manipulation" }}>
+                    {Object.entries(US_MAP.paths).map(([st, d]) => {
                       const b = byState[st]; const on = !!(b && b.total > 0); const selOn = mapState === st;
                       return (
-                        <button key={st} onClick={() => on && setMapState(selOn ? null : st)} title={`${stateName(st)} · ${b ? b.total : 0}`}
-                          style={{ gridRow: r + 1, gridColumn: c + 1, background: on ? `rgba(0,255,133,${shade(b!.total)})` : "rgba(255,255,255,0.03)", border: selOn ? "1px solid #00FF85" : "1px solid rgba(255,255,255,0.06)", color: on ? (shade(b!.total) > 0.6 ? "#04140c" : "#eafff6") : "#555" }}
-                          className="aspect-square rounded-[5px] flex flex-col items-center justify-center text-[8px] sm:text-[9px] font-bold leading-none transition-all">
-                          <span>{st}</span>{on && <span className="font-mono opacity-80" style={{ fontSize: 7, marginTop: 1 }}>{b!.total}</span>}
-                        </button>
+                        <path key={st} d={d} fill={on ? `rgba(0,255,133,${shade(b!.total)})` : "rgba(255,255,255,0.045)"} stroke={selOn ? "#00FF85" : "#0a0f0d"} strokeWidth={selOn ? 1.6 : 0.6}
+                          onClick={() => on && setMapState(selOn ? null : st)} style={{ cursor: on ? "pointer" : "default" }}>
+                          <title>{`${stateName(st)} · ${b ? b.total : 0}`}</title>
+                        </path>
                       );
                     })}
-                  </div>
+                    {Object.entries(US_MAP.centroids).map(([st, xy]) => {
+                      const b = byState[st]; if (!b || b.total === 0) return null; const light = shade(b.total) > 0.55;
+                      return <text key={st} x={xy[0]} y={xy[1]} textAnchor="middle" dominantBaseline="central" fontSize={7.5} fontWeight={700} fill={light ? "#04140c" : "#dfeee7"} style={{ pointerEvents: "none" }}>{b.total}</text>;
+                    })}
+                  </svg>
                 </div>
                 {sel ? (
                   <div>
