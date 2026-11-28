@@ -164,7 +164,10 @@ async function main() {
       let total = 0; const byKey = {}; let count = 0;
       for (const r of rep.rows || []) {
         if (!r.length) continue;
-        if (iStat >= 0 && !/approv|success|complete|paid/i.test(r[iStat] || "")) continue;
+        // Count every settled deposit. Use a block-list (skip only clearly
+        // incomplete rows) rather than an allow-list, so deposits that use a
+        // different "done" wording (credited, confirmed, done…) still count.
+        if (iStat >= 0 && /pending|process|reject|fail|cancel|declin|void|refus|hold|review|await|unpaid|error/i.test(r[iStat] || "")) continue;
         const amt = iAmt >= 0 ? mnum(r[iAmt]) : 0; if (!amt) continue;
         total += amt; count++;
         const key = ((iEmail >= 0 && r[iEmail]) ? r[iEmail] : (iName >= 0 ? r[iName] : "")).toLowerCase().replace(/[^a-z0-9@._-]/g, "");

@@ -124,7 +124,7 @@ function FitText({ text, className, style, align = "left", min = 0.4 }: { text: 
   }, [text, min]);
   return (
     <div ref={wrapRef} className={className} style={{ ...style, overflow: "hidden" }}>
-      <span ref={innerRef} className="inline-block tabular-nums whitespace-nowrap will-change-transform"
+      <span ref={innerRef} className="inline-block tabular-nums whitespace-nowrap"
         style={{ transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: align === "right" ? "right center" : "left center" }}>
         {text}
       </span>
@@ -1085,11 +1085,11 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
             className="gp-card gp-card-gold relative overflow-hidden rounded-3xl p-6">
             <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full blur-3xl" style={{ background: "rgba(0,255,133,0.18)" }} />
             <div className="absolute -left-12 -bottom-12 h-44 w-44 rounded-full blur-3xl" style={{ background: "rgba(201,168,76,0.12)" }} />
-            <div className="relative z-[1] text-[10px] font-mono uppercase tracking-[0.25em] text-muted mb-2">Total funded · your whole book</div>
-            <CountMoney value={totalFunded} className="gp-display gp-num relative z-[1] text-[clamp(40px,13vw,68px)] leading-none font-bold text-accent" style={{ textShadow: "0 0 40px #00FF8540" }} />
-            <div className="relative z-[1] mt-1 text-[12px] text-muted">across {fundedN} funded account{fundedN === 1 ? "" : "s"} · summed from every client</div>
+            <div className="relative z-[1] text-[10px] font-mono uppercase tracking-[0.25em] text-muted mb-2">Total deposits · your whole book</div>
+            <CountMoney value={depositsTotal} className="gp-display gp-num relative z-[1] text-[clamp(40px,13vw,68px)] leading-none font-bold text-accent" style={{ textShadow: "0 0 40px #00FF8540" }} />
+            <div className="relative z-[1] mt-1 text-[12px] text-muted">summed across all {rosterN} clients from your Livv team report</div>
             <div className="relative z-[1] mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-              <span className="text-muted">Deposited <span className="text-text font-semibold">{money(depositsTotal)}</span></span>
+              <span className="text-muted">In accounts now <span className="text-text font-semibold">{money(totalFunded)}</span></span>
               <span className="text-muted">Withdrawn <span className="text-red font-semibold">{money(withdrawalsTotal)}</span></span>
               <span className="text-muted">Net in <span className="text-accent font-semibold">{money(netFundingTotal)}</span></span>
             </div>
@@ -1164,7 +1164,7 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
 
           <div className="grid grid-cols-3 gap-2.5">
             <BKpi label="Clients" value={String(rosterN)} tone="#F5F5F5" delay={0} />
-            <BKpi label="Total funded" value={money(totalFunded)} tone="#00FF85" delay={0.05} />
+            <BKpi label="Deposits" value={money(depositsTotal)} tone="#00FF85" delay={0.05} />
             <BKpi label="Volume" value={volFmt(bookVolume || t.totalVolume)} tone="#4a9eff" delay={0.1} />
           </div>
 
@@ -1742,8 +1742,29 @@ export default function TrackPage() {
               const nl = d("lapsed"); if (nl && nl < 0) wins.push(`♻️ ${-nl} win-back${-nl > 1 ? "s" : ""} (lapsed cleared)`);
             }
             const nba = scored.filter((x) => { const mk = marks[(x.m.email || "").toLowerCase()]; return !mk || (mk.stage !== "closed" && mk.stage !== "skip"); }).slice(0, 6);
+            // Assistant briefing — the few things that actually need Jay right now, across both books.
+            const bkReady = broker?.clients ? broker.clients.filter((c) => c.funded && (c.volume || 0) <= 0).length : 0;
+            const brief: { icon: string; text: string; go: () => void }[] = [];
+            if (subsToGo != null && subsToGo > 0) brief.push({ icon: "🎯", text: `Close ${Math.ceil(subsToGo / Math.max(1, daysLeft))}/day to hit $${target / 1000}K in ${daysLeft}d`, go: () => setView("today") });
+            if (counts.lapsed > 0) brief.push({ icon: "⚠️", text: `${counts.lapsed} past due in 1House — win them back`, go: () => setView("inactive") });
+            if (bkReady > 0) brief.push({ icon: "💸", text: `${bkReady} funded Livv account${bkReady === 1 ? "" : "s"} not trading — get them going`, go: () => setView("broker") });
+            if (counts.due > 0) brief.push({ icon: "⏰", text: `${counts.due} billing within 7 days`, go: () => setView("due") });
             return (
-              <div className="space-y-5">
+              <div className="space-y-4">
+                {brief.length > 0 && (
+                  <div className="rounded-2xl border border-accent/25 bg-gradient-to-br from-accent/[0.07] to-transparent p-3.5">
+                    <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-accent/80 mb-2">Here's your day</div>
+                    <div className="space-y-1.5">
+                      {brief.map((b, i) => (
+                        <button key={i} onClick={b.go} className="w-full flex items-center gap-2.5 text-left group">
+                          <span className="text-[14px] shrink-0">{b.icon}</span>
+                          <span className="text-[13px] text-text/90 group-hover:text-text flex-1">{b.text}</span>
+                          <span className="text-muted/50 group-hover:text-accent text-[13px]">→</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="gp-card rounded-3xl p-5 sm:p-6">
                   <div className="flex items-center gap-5 flex-wrap">
                     <Ring pct={pct} size={128} stroke={10}>
