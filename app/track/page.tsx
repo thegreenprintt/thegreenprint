@@ -38,7 +38,7 @@ interface HistPoint {
   // 1House book
   earnings?: number; active?: number; inactive?: number; lapsed?: number; total?: number; due?: number; withPhone?: number;
   // Livv broker book
-  bkAvail?: number; bkMonthly?: number; bkClients?: number; bkFunded?: number; bkTrading?: number; bkBalance?: number; bkNet?: number; bkSubs?: number;
+  bkAvail?: number; bkMonthly?: number; bkClients?: number; bkFunded?: number; bkTrading?: number; bkBalance?: number; bkNet?: number; bkDeposits?: number; bkSubs?: number;
 }
 interface Health { source: string; lastTry: number; lastOk: number; ok: boolean; note?: string; }
 
@@ -845,6 +845,7 @@ function AICommand({ moves, markFor, openLeads, counts, goal, onTouch }: {
    and every referred account's balance + volume. No fake numbers: until the first
    hourly sync lands it shows a clean "awaiting sync" state. */
 const usd = (n: number) => "$" + (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const usdK = (n: number) => { const v = Number(n) || 0; const a = Math.abs(v); const s = v < 0 ? "-" : ""; if (a >= 1000) return s + "$" + (a / 1000).toFixed(a >= 10000 ? 0 : 1).replace(/\.0$/, "") + "K"; return s + "$" + Math.round(a); };
 const lotsFmt = (n: number) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 function BKpi({ label, value, tone, delay, big }: { label: string; value: string; tone: string; delay: number; big?: boolean }) {
@@ -885,6 +886,10 @@ function ClientSheet({ c, onClose }: { c: BrokerClient; onClose: () => void }) {
   const defaultMsg = !c.funded ? vibes[1].msg : (c.volume || 0) <= 0 ? vibes[0].msg : vibes[3].msg;
   const [msg, setMsg] = useState(defaultMsg);
   const [copied, setCopied] = useState(false);
+  const noteKey = "gp_bknote_" + (c.tradingId || c.email || c.name);
+  const [note, setNote] = useState("");
+  useEffect(() => { try { setNote(localStorage.getItem(noteKey) || ""); } catch {} }, [noteKey]);
+  const saveNote = (v: string) => { setNote(v); try { localStorage.setItem(noteKey, v); } catch {} };
   const tag = clientTag(c);
   const sms = digits ? `sms:${digits}?&body=${encodeURIComponent(msg)}` : "";
   const mail = c.email ? `mailto:${c.email}?subject=${encodeURIComponent("Quick one from Jay")}&body=${encodeURIComponent(msg)}` : "";
@@ -922,6 +927,11 @@ function ClientSheet({ c, onClose }: { c: BrokerClient; onClose: () => void }) {
             {c.wBalance != null && <span className="text-muted">Funding this wk <span className="font-semibold" style={{ color: c.wBalance > 0 ? "#00FF85" : c.wBalance < 0 ? "#FF6B6B" : "#F5F5F5" }}>{c.wBalance > 0 ? "+" : ""}{bMoney(c.wBalance)}</span></span>}
           </div>
         )}
+        <div className="flex items-center justify-between mb-1.5">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-muted">Your notes</div>
+          <span className="text-[9px] font-mono text-muted/50">private · saved on this device</span>
+        </div>
+        <textarea value={note} onChange={(e) => saveNote(e.target.value)} rows={2} placeholder="Prefers calls after 6pm · said he'd re-up on the 15th…" className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2.5 text-[14px] outline-none focus:border-accent resize-none mb-3 placeholder:text-muted/40" />
         <div className="text-[10px] font-mono uppercase tracking-wider text-muted mb-1.5">Reach out</div>
         <div className="flex flex-wrap gap-1.5 mb-2">
           {vibes.map((v) => (
@@ -1801,6 +1811,28 @@ export default function TrackPage() {
             // Assistant triage — the few things that actually need Jay right now, across both books.
             const bkReady = broker?.clients ? broker.clients.filter((c) => c.funded && (c.volume || 0) <= 0).length : 0;
             const atRisk = broker?.clients ? broker.clients.filter((c) => c.funded && typeof c.wBalance === "number" && c.wBalance < -1).sort((a, b) => (a.wBalance || 0) - (b.wBalance || 0)) : [];
+            // Livv deposit goal — grow total deposits toward the next milestone.
+            const livvDep = broker?.totals ? (broker.totals.teamDeposits || 0) : 0;
+            const depGoal = Math.max(100000, Math.ceil((livvDep || 1) / 50000) * 50000);
+            const depPct = depGoal > 0 ? Math.min(100, (livvDep / depGoal) * 100) : 0;
+            const depSeries = history.map((p) => ({ d: p.d, v: p.bkDeposits })).filter((p) => typeof p.v === "number") as { d: string; v: number }[];
+            let depChange: number | null = null;
+            if (depSeries.length >= 2) { const last = depSeries[depSeries.length - 1]; const wk = [...depSeries].reverse().find((p) => (new Date(last.d).getTime() - new Date(p.d).getTime()) >= 7 * DAY); depChange = last.v - (wk ? wk.v : depSeries[0].v); }
+            // Weekly recap — deltas over ~the last week from stored history.
+            const recap = (() => {
+              if (history.length < 2) return null;
+              const last = history[history.length - 1];
+              const base = [...history].reverse().find((p) => (new Date(last.d).getTime() - new Date(p.d).getTime()) >= 6 * DAY) || history[0];
+              const days = Math.max(1, Math.round((new Date(last.d).getTime() - new Date(base.d).getTime()) / DAY));
+              if (days < 2) return null;
+              const dd = (k: keyof HistPoint) => (typeof last[k] === "number" && typeof base[k] === "number") ? (last[k] as number) - (base[k] as number) : null;
+              const parts: string[] = [];
+              const dep = dd("bkDeposits"); if (dep && Math.abs(dep) >= 1) parts.push(`${dep >= 0 ? "+" : ""}${usdK(dep)} deposited`);
+              const fn = dd("bkFunded"); if (fn && fn !== 0) parts.push(`${fn >= 0 ? "+" : ""}${fn} funded`);
+              const ac = dd("active"); if (ac && ac !== 0) parts.push(`${ac >= 0 ? "+" : ""}${ac} active sub${Math.abs(ac) === 1 ? "" : "s"}`);
+              const en = dd("earnings"); if (en && Math.abs(en) >= 1) parts.push(`${en >= 0 ? "+" : ""}${usdK(en)} earnings`);
+              return parts.length ? { days, parts } : null;
+            })();
             const brief: { icon: string; text: string; go: () => void }[] = [];
             if (atRisk.length > 0) brief.push({ icon: "🛟", text: `${atRisk.length} Livv ${atRisk.length === 1 ? "account" : "accounts"} at risk — ${firstName(atRisk[0].name)}${atRisk.length > 1 ? ` +${atRisk.length - 1}` : ""} dropping, save them`, go: () => setView("broker") });
             if (counts.lapsed > 0) brief.push({ icon: "⚠️", text: `${counts.lapsed} past due in 1House — win them back`, go: () => setView("inactive") });
@@ -1823,30 +1855,45 @@ export default function TrackPage() {
                     </div>
                   </div>
                 )}
-                <div className="gp-card rounded-3xl p-5 sm:p-6">
-                  <div className="flex items-center gap-5 flex-wrap">
-                    <Ring pct={pct} size={128} stroke={10}>
-                      <div className="text-center">
-                        <div className="gp-display gp-metal text-2xl font-black leading-none">{earn != null ? usd(earn) : "—"}</div>
-                        <div className="text-[9px] font-mono text-muted mt-1">of ${(target / 1000)}K</div>
-                      </div>
-                    </Ring>
-                    <div className="flex-1 min-w-[200px] grid grid-cols-3 gap-3">
-                      <div><div className="text-[10px] font-mono uppercase tracking-wider text-muted">Subs to go</div><div className="gp-display text-2xl font-black text-gold">{subsToGo ?? "—"}</div></div>
-                      <div><div className="text-[10px] font-mono uppercase tracking-wider text-muted">Need/day</div><div className="gp-display text-2xl font-black text-text">{subsToGo != null ? Math.ceil(subsToGo / Math.max(1, daysLeft)) : "—"}</div></div>
-                      <div><div className="text-[10px] font-mono uppercase tracking-wider text-muted">Days left</div><div className="gp-display text-2xl font-black text-text">{daysLeft}</div></div>
-                      <div className="col-span-3 text-[12px] text-muted leading-relaxed">
-                        {projected != null ? <>At ~{usd(rate!)}/day you land near <b style={{ color: projected >= target ? C_1H : C_RED }}>{usd(projected)}</b>. </> : "Pace builds as the pulls run. "}
-                        Worked <b className="text-accent">{pipe.workedToday}</b> today, closed <b className="text-accent">{pipe.closedToday}</b>.
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="gp-card rounded-2xl p-3.5">
+                    <div className="text-[9px] font-mono uppercase tracking-[0.14em] text-muted mb-2 truncate">1House · ${target / 1000}K sprint</div>
+                    <div className="flex items-center gap-2.5">
+                      <Ring pct={pct} size={66} stroke={7}><div className="gp-display gp-metal text-[12px] font-black">{earn != null ? usdK(earn) : "—"}</div></Ring>
+                      <div className="min-w-0">
+                        <div className="gp-display text-xl font-black text-gold leading-none">{subsToGo ?? "—"}</div>
+                        <div className="text-[9px] font-mono uppercase text-muted mt-0.5">subs to go</div>
+                        <div className="text-[10px] font-mono text-muted/80 mt-1">{subsToGo != null ? Math.ceil(subsToGo / Math.max(1, daysLeft)) : "—"}/day · {daysLeft}d</div>
                       </div>
                     </div>
                   </div>
+                  <div className="gp-card rounded-2xl p-3.5">
+                    <div className="text-[9px] font-mono uppercase tracking-[0.14em] text-muted mb-2 truncate">Livv · deposit goal</div>
+                    <div className="flex items-center gap-2.5">
+                      <Ring pct={depPct} size={66} stroke={7} color="#4A9EFF"><div className="gp-display text-[12px] font-black text-[#4a9eff]">{usdK(livvDep)}</div></Ring>
+                      <div className="min-w-0">
+                        <div className="gp-display text-xl font-black text-[#4a9eff] leading-none">{usdK(Math.max(0, depGoal - livvDep))}</div>
+                        <div className="text-[9px] font-mono uppercase text-muted mt-0.5">to {usdK(depGoal)}</div>
+                        <div className="text-[10px] font-mono text-muted/80 mt-1">{depChange != null ? (depChange >= 0 ? "+" : "") + usdK(depChange) + " this wk" : "tracking…"}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div className="gp-card rounded-2xl px-4 py-3 text-[12px] text-muted leading-relaxed">
+                  {projected != null ? <>At ~{usd(rate!)}/day you land near <b style={{ color: projected >= target ? C_1H : C_RED }}>{usd(projected)}</b> on the sprint. </> : "Sprint pace builds as the pulls run. "}
+                  Worked <b className="text-accent">{pipe.workedToday}</b> today, closed <b className="text-accent">{pipe.closedToday}</b>.
                 </div>
                 <div className="gp-card rounded-2xl p-4">
                   <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted mb-2">What moved</div>
                   {wins.length ? <div className="space-y-1.5">{wins.map((w, i) => <div key={i} className="text-[13px] text-text/90">{w}</div>)}</div>
                     : <div className="text-[13px] text-muted/70">No moves logged yet today — go get one. 👇</div>}
                 </div>
+                {recap && (
+                  <div className="rounded-2xl border border-[#4a9eff]/20 bg-gradient-to-br from-[#4a9eff]/[0.06] to-transparent p-3.5">
+                    <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#4a9eff]/80 mb-1.5">📅 Last {recap.days} days</div>
+                    <div className="text-[13px] text-text/90 leading-relaxed">{recap.parts.join(" · ")}</div>
+                  </div>
+                )}
                 <div>
                   <div className="flex items-center justify-between mb-3">
                     <h2 className="gp-display text-lg font-bold text-text">Do these now</h2>

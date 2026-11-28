@@ -1007,7 +1007,7 @@ module.exports = async function handler(req, res) {
         };
         try { await r.set(BKEY, JSON.stringify(record)); }
         catch (e) { return res.status(200).json({ ok: false, error: 'store_failed' }); }
-        await recordHist(r, { bkAvail: totals.availableCommission, bkMonthly: totals.monthlyCommission, bkClients: totals.totalClients, bkFunded: totals.funded, bkTrading: totals.trading, bkBalance: totals.totalBalance, bkNet: totals.netFunding, bkSubs: subIBs.length });
+        await recordHist(r, { bkAvail: totals.availableCommission, bkMonthly: totals.monthlyCommission, bkClients: totals.totalClients, bkFunded: totals.funded, bkTrading: totals.trading, bkBalance: totals.totalBalance, bkNet: totals.netFunding, bkDeposits: totals.teamDeposits, bkSubs: subIBs.length });
         await recordHealth(r, 'broker', true, record.source);
         // Alert Jay when available commission rises since the last pull.
         try {
