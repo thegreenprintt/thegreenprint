@@ -1075,49 +1075,73 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
         {(["today", "business", "clients", "subibs"] as const).map((m) => (
           <button key={m} onClick={() => { setMode(m); setIbFilter(null); }}
             className={`flex-1 px-2 py-2 rounded-lg text-[12px] sm:text-[13px] font-semibold transition-colors ${mode === m ? "bg-accent/15 text-accent" : "text-muted hover:text-text"}`}>
-            {m === "today" ? "Today" : m === "business" ? "Business" : m === "clients" ? "Clients" : "Sub‑IBs"}
+            {m === "today" ? "Today" : m === "business" ? "Overview" : m === "clients" ? "Clients" : "Sub‑IBs"}
           </button>
         ))}
       </div>
 
-      {/* ───────── BUSINESS (the whole P&L) ───────── */}
-      {mode === "business" && (
-        <div className="space-y-4">
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-            className="gp-card gp-card-gold relative overflow-hidden rounded-3xl p-6">
-            <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full blur-3xl" style={{ background: "rgba(0,255,133,0.18)" }} />
-            <div className="absolute -left-12 -bottom-12 h-44 w-44 rounded-full blur-3xl" style={{ background: "rgba(201,168,76,0.12)" }} />
-            <div className="relative z-[1] text-[10px] font-mono uppercase tracking-[0.25em] text-muted mb-2">Total deposits · your whole book</div>
-            <CountMoney value={depositsTotal} className="gp-display gp-num relative z-[1] text-[clamp(40px,13vw,68px)] leading-none font-bold text-accent" style={{ textShadow: "0 0 40px #00FF8540" }} />
-            <div className="relative z-[1] mt-1 text-[12px] text-muted">summed across all {rosterN} clients from your Livv team report</div>
-            <div className="relative z-[1] mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-              <span className="text-muted">In accounts now <span className="text-text font-semibold">{money(totalFunded)}</span></span>
-              <span className="text-muted">Withdrawn <span className="text-red font-semibold">{money(withdrawalsTotal)}</span></span>
-              <span className="text-muted">Net in <span className="text-accent font-semibold">{money(netFundingTotal)}</span></span>
+      {/* ───────── OVERVIEW ───────── */}
+      {mode === "business" && (() => {
+        const dep = depositsTotal || 0;
+        const pIn = dep > 0 ? Math.max(0, Math.min(100, (totalFunded / dep) * 100)) : 0;
+        const pWd = dep > 0 ? Math.max(0, Math.min(100 - pIn, (withdrawalsTotal / dep) * 100)) : 0;
+        const pRest = Math.max(0, 100 - pIn - pWd);
+        const idleN = ready.length;
+        const bookSegs = [
+          { k: "all" as const, lbl: "Clients", v: rosterN, tone: "#F5F5F5" },
+          { k: "funded" as const, lbl: "Funded", v: fundedN, tone: "#00FF85" },
+          { k: "trading" as const, lbl: "Trading", v: tradingN, tone: "#4a9eff" },
+          { k: "ready" as const, lbl: "Idle", v: idleN, tone: "#C9A84C" },
+        ];
+        return (
+          <div className="space-y-3">
+            {/* Deposits hero + where the money went */}
+            <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              className="gp-card gp-card-gold relative overflow-hidden rounded-2xl p-4 sm:p-5">
+              <div className="absolute -right-14 -top-14 h-44 w-44 rounded-full blur-3xl" style={{ background: "rgba(0,255,133,0.16)" }} />
+              <div className="relative z-[1] text-[10px] font-mono uppercase tracking-[0.22em] text-muted mb-1">Total deposits · your whole book</div>
+              <CountMoney value={dep} className="gp-display gp-num gp-metal relative z-[1] text-[clamp(38px,12vw,60px)] leading-none font-bold" />
+              <div className="relative z-[1] mt-3 h-2 rounded-full overflow-hidden flex bg-white/[0.05]">
+                <span style={{ width: `${pIn}%`, background: "#00FF85" }} />
+                <span style={{ width: `${pWd}%`, background: "#FF4444" }} />
+                <span style={{ width: `${pRest}%`, background: "rgba(255,255,255,0.12)" }} />
+              </div>
+              <div className="relative z-[1] mt-2.5 flex items-center justify-between gap-2 text-[12px]">
+                <span><span className="inline-block h-2 w-2 rounded-full bg-accent mr-1.5 align-middle" />In accounts <b className="text-text">{money(totalFunded)}</b></span>
+                <span><span className="inline-block h-2 w-2 rounded-full bg-red mr-1.5 align-middle" />Withdrawn <b className="text-text">{money(withdrawalsTotal)}</b></span>
+                <span className="text-muted hidden sm:inline">Net <b className="text-accent">{money(netFundingTotal)}</b></span>
+              </div>
+            </motion.div>
+
+            {/* Book health — tap a segment to work it */}
+            <div className="gp-card rounded-2xl grid grid-cols-4 overflow-hidden">
+              {bookSegs.map((s, i) => (
+                <button key={s.k} onClick={() => { setMode("clients"); setFilter(s.k); }} className={`text-left px-3 py-3 ${i < 3 ? "border-r border-white/[0.06]" : ""} active:bg-white/[0.04]`}>
+                  <div className="text-[9px] font-mono uppercase tracking-[0.12em] text-muted mb-1">{s.lbl}</div>
+                  <div className="gp-display text-[22px] font-bold leading-none" style={{ color: s.tone }}>{s.v}</div>
+                </button>
+              ))}
             </div>
-          </motion.div>
 
-          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted px-1">Your commission</div>
-          <div className="grid grid-cols-3 gap-2.5">
-            <BKpi label="Available" value={money(t.availableCommission)} tone="#00FF85" delay={0} />
-            <BKpi label="This month" value={money(t.monthlyCommission)} tone="#C9A84C" delay={0.05} />
-            <BKpi label="Withdrawn" value={money(t.withdrawnCommission)} tone="#9b7bff" delay={0.1} />
-          </div>
+            {/* Commission */}
+            <div className="gp-card rounded-2xl overflow-hidden">
+              <div className="text-[9px] font-mono uppercase tracking-[0.18em] text-muted px-4 pt-3 pb-1">Your commission</div>
+              <div className="grid grid-cols-3">
+                <div className="px-4 py-3 border-r border-white/[0.06]"><div className="text-[9px] font-mono uppercase tracking-[0.1em] text-muted mb-1">Available</div><div className="gp-display text-[19px] font-bold leading-none text-accent">{money(t.availableCommission)}</div></div>
+                <div className="px-4 py-3 border-r border-white/[0.06]"><div className="text-[9px] font-mono uppercase tracking-[0.1em] text-muted mb-1">This month</div><div className="gp-display text-[19px] font-bold leading-none text-gold">{money(t.monthlyCommission)}</div></div>
+                <div className="px-4 py-3"><div className="text-[9px] font-mono uppercase tracking-[0.1em] text-muted mb-1">Withdrawn</div><div className="gp-display text-[19px] font-bold leading-none" style={{ color: "#9b7bff" }}>{money(t.withdrawnCommission)}</div></div>
+              </div>
+            </div>
 
-          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted px-1">Your book</div>
-          <div className="grid grid-cols-3 gap-2.5">
-            <BKpi label="Clients" value={String(rosterN)} tone="#F5F5F5" delay={0} />
-            <BKpi label="Funded" value={`${fundedN}/${rosterN}`} tone="#00FF85" delay={0.05} />
-            <BKpi label="Trading" value={String(t.trading ?? "—")} tone="#4a9eff" delay={0.1} />
+            {/* Volume + pay-per-lot */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="gp-card rounded-2xl px-4 py-3"><div className="text-[9px] font-mono uppercase tracking-[0.12em] text-muted mb-1">Total volume</div><div className="gp-display text-[19px] font-bold leading-none text-[#4a9eff]">{volFmt(bookVolume || t.totalVolume)}</div></div>
+              <div className="gp-card rounded-2xl px-4 py-3"><div className="text-[9px] font-mono uppercase tracking-[0.12em] text-muted mb-1">Pay / lot</div><div className="gp-display text-[19px] font-bold leading-none text-gold">{money(t.payPerLot)}</div></div>
+            </div>
+            <div className="text-[11px] text-muted/50 px-1 leading-relaxed">Deposits, withdrawals and balances read from your Livv team reports; commission from your IB dashboard — refreshed hourly and on pull-to-refresh.</div>
           </div>
-          <div className="grid grid-cols-3 gap-2.5">
-            <BKpi label="Live balance" value={money(totalFunded)} tone="#00FF85" delay={0} />
-            <BKpi label="Total volume" value={volFmt(bookVolume || t.totalVolume)} tone="#4a9eff" delay={0.05} />
-            <BKpi label="Pay / lot" value={money(t.payPerLot)} tone="#C9A84C" delay={0.1} />
-          </div>
-          <div className="text-[11px] text-muted/60 px-1">Funding, deposits and withdrawals read from your Livv Team reports; commission from your IB dashboard — every hour.</div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ───────── TODAY (simple default) ───────── */}
       {mode === "today" && (
