@@ -1295,6 +1295,8 @@ export default function TrackPage() {
   const [broker, setBroker] = useState<Broker | null>(null);
   const [history, setHistory] = useState<HistPoint[]>([]);
   const [health, setHealth] = useState<Record<string, Health>>({});
+  const [pull, setPull] = useState(0);
+  const pullRef = useRef({ startY: 0, active: false });
   const [kicking, setKicking] = useState(false);
 
   const load = useCallback(async (key: string, silent = false) => {
@@ -1327,6 +1329,24 @@ export default function TrackPage() {
     [1500, 5000, 12000, 30000, 60000, 90000].forEach((ms) => setTimeout(() => load(key, true), ms));
     if (manual) setTimeout(() => setKicking(false), 1600);
   }, [load]);
+  // Pull-to-refresh: drag down from the top of the page to trigger a live pull,
+  // the way a native app does. The indicator eases in as you pull; past the
+  // threshold it fires the same refresh the button did.
+  const PULL_TRIGGER = 64;
+  const onTouchStart = useCallback((e: React.TouchEvent) => {
+    const el = mainScrollRef.current;
+    if (el && el.scrollTop <= 0 && !kicking) { pullRef.current.startY = e.touches[0].clientY; pullRef.current.active = true; }
+    else pullRef.current.active = false;
+  }, [kicking]);
+  const onTouchMove = useCallback((e: React.TouchEvent) => {
+    if (!pullRef.current.active) return;
+    const dy = e.touches[0].clientY - pullRef.current.startY;
+    if (dy > 0) setPull(Math.min(96, dy * 0.5)); else { setPull(0); pullRef.current.active = false; }
+  }, []);
+  const onTouchEnd = useCallback(() => {
+    if (pullRef.current.active && pull >= PULL_TRIGGER && pass) kick(pass, true);
+    pullRef.current.active = false; setPull(0);
+  }, [pull, pass, kick]);
   useEffect(() => {
     let k = ""; try { k = localStorage.getItem(LS_KEY) || ""; } catch {}
     try { const lm = JSON.parse(localStorage.getItem(MARKS_LS) || "{}"); if (lm && typeof lm === "object") setMarks(lm); } catch {}
@@ -1547,7 +1567,15 @@ export default function TrackPage() {
   const freshLabel = (m: number | null) => (m == null ? "—" : m === 0 ? "just now" : m < 60 ? m + "m ago" : Math.floor(m / 60) + "h " + (m % 60) + "m ago");
 
   return (
-    <main ref={mainScrollRef} style={{ overflowAnchor: "none", paddingTop: "env(safe-area-inset-top)" }} className="gp-root gp-grain h-[100dvh] overflow-y-auto overflow-x-clip overscroll-contain bg-bg text-text relative">
+    <main ref={mainScrollRef} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} style={{ overflowAnchor: "none", paddingTop: "env(safe-area-inset-top)" }} className="gp-root gp-grain h-[100dvh] overflow-y-auto overflow-x-clip overscroll-contain bg-bg text-text relative">
+      {/* Pull-to-refresh indicator (mobile) */}
+      {(pull > 0 || kicking) && (
+        <div className="lg:hidden pointer-events-none fixed left-0 right-0 z-30 flex justify-center" style={{ top: `calc(env(safe-area-inset-top) + ${Math.max(6, (kicking ? 48 : pull) - 14)}px)`, opacity: kicking ? 1 : Math.min(1, pull / 40), transition: pull === 0 ? "top .25s, opacity .25s" : undefined }}>
+          <div className="h-9 w-9 rounded-full bg-[#0b100e] border border-white/12 shadow-lg grid place-items-center">
+            <span className={`text-accent text-[15px] inline-block ${kicking ? "animate-spin" : ""}`} style={{ transform: kicking ? undefined : `rotate(${Math.min(270, pull * 3)}deg)` }}>↻</span>
+          </div>
+        </div>
+      )}
       <div className="gp-aurora opacity-60" />
       <div className="gp-grid" />
       <div className="gp-vignette" />
@@ -1606,7 +1634,7 @@ export default function TrackPage() {
                 {snap?.source && showTiles ? ` · ${snap.source}` : ""}
               </p>
             </div>
-            <button onClick={() => kick(pass, true)} disabled={loading || kicking} className="px-4 py-2.5 rounded-xl border border-white/10 text-xs font-mono hover:border-accent hover:text-accent transition-colors disabled:opacity-50 flex items-center gap-2"><span className={(loading || kicking) ? "inline-block animate-spin" : "inline-block"}>↻</span>{(loading || kicking) ? "Pulling live…" : "Refresh now"}</button>
+            <button onClick={() => kick(pass, true)} disabled={loading || kicking} className="hidden lg:flex px-4 py-2.5 rounded-xl border border-white/10 text-xs font-mono hover:border-accent hover:text-accent transition-colors disabled:opacity-50 items-center gap-2"><span className={(loading || kicking) ? "inline-block animate-spin" : "inline-block"}>↻</span>{(loading || kicking) ? "Pulling live…" : "Refresh now"}</button>
           </div>
           <div className="lg:hidden mb-5"><NotifyBell /></div>
 
