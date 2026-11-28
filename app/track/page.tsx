@@ -876,11 +876,14 @@ function ClientSheet({ c, onClose }: { c: BrokerClient; onClose: () => void }) {
   const digits = (c.phone || "").replace(/[^\d+]/g, "");
   const vibes = [
     { k: "funded", label: "Funded up?", msg: `Yo ${first}, you funded up and ready for the week? 💚 Let's eat.` },
+    { k: "getfunded", label: "Get funded", msg: `${first}! Let's get your account funded and working for you this week — I'll walk you through it. 💚` },
     { k: "feeling", label: "How you feeling?", msg: `${first}! How you feeling about the markets this week? I'm here if you need anything.` },
     { k: "trade", label: "Let's get it", msg: `${first} — big week ahead, let's get it. You trading?` },
     { k: "reactivate", label: "Come back", msg: `${first}, been a minute. Let's get you back active this week — I got you.` },
   ];
-  const [msg, setMsg] = useState(vibes[0].msg);
+  // Default to the message that fits where this client actually is.
+  const defaultMsg = !c.funded ? vibes[1].msg : (c.volume || 0) <= 0 ? vibes[0].msg : vibes[3].msg;
+  const [msg, setMsg] = useState(defaultMsg);
   const [copied, setCopied] = useState(false);
   const tag = clientTag(c);
   const sms = digits ? `sms:${digits}?&body=${encodeURIComponent(msg)}` : "";
@@ -1241,19 +1244,22 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
                   <div>#</div><div>Client</div><div className="text-right">Funded</div><div className="text-right">Volume</div><div className="text-right">Commission</div>
                 </div>
                 {sorted.map((c, i) => { const tg = clientTag(c); return (
-                  <button key={(c.tradingId || c.email || c.name) + i} onClick={() => setOpenClient(c)} className="w-full text-left grid grid-cols-[1.7fr_1fr] sm:grid-cols-[0.35fr_2fr_1fr_1fr_1fr] gap-x-2 gap-y-1 px-4 py-2.5 items-center hover:bg-white/[0.03] active:bg-white/[0.05] transition-colors">
-                    <div className="hidden sm:block gp-display text-muted/60 text-sm tabular-nums">{i + 1}</div>
-                    <div className="min-w-0 flex items-center gap-2.5">
-                      <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: tg.color }} />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5"><span className="text-text text-sm font-medium truncate">{properName(c.name)}</span><span className="shrink-0 text-[8px] font-mono uppercase tracking-wider rounded px-1 py-px border" style={{ color: tg.color, borderColor: tg.color + "44" }}>{tg.label}</span></div>
-                        <div className="text-muted/70 text-[10px] font-mono truncate">L{c.level}{c.ibName ? " · " + properName(c.ibName) : ""}</div>
+                  <div key={(c.tradingId || c.email || c.name) + i} className="relative hover:bg-white/[0.03] active:bg-white/[0.05] transition-colors">
+                    <button onClick={() => setOpenClient(c)} className="w-full text-left grid grid-cols-[1.7fr_1fr] sm:grid-cols-[0.35fr_2fr_1fr_1fr_1fr] gap-x-2 gap-y-1 pl-4 pr-12 py-2.5 items-center">
+                      <div className="hidden sm:block gp-display text-muted/60 text-sm tabular-nums">{i + 1}</div>
+                      <div className="min-w-0 flex items-center gap-2.5">
+                        <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: tg.color }} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5"><span className="text-text text-sm font-medium truncate">{properName(c.name)}</span><span className="shrink-0 text-[8px] font-mono uppercase tracking-wider rounded px-1 py-px border" style={{ color: tg.color, borderColor: tg.color + "44" }}>{tg.label}</span></div>
+                          <div className="text-muted/70 text-[10px] font-mono truncate">L{c.level}{c.ibName ? " · " + properName(c.ibName) : ""}</div>
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-right">{c.funded ? <span className="text-accent text-sm font-semibold tabular-nums">{money(c.balance)}</span> : <span className="text-[10px] font-mono uppercase tracking-wider text-muted border border-white/10 rounded px-1.5 py-0.5">none</span>}</div>
-                    <div className="text-right text-text/85 text-sm tabular-nums col-start-1 sm:col-auto"><span className="sm:hidden text-muted/60 text-[10px] font-mono mr-1">VOL</span>{volFmt(c.volume)}{c.wVolume != null && c.wVolume > 0 && <span className="text-accent text-[10px] font-mono ml-1">+{volFmt(c.wVolume)}</span>}</div>
-                    <div className="text-right text-text/60 text-sm tabular-nums"><span className="sm:hidden text-muted/60 text-[10px] font-mono mr-1">COMM</span>{money(c.commission)}</div>
-                  </button>
+                      <div className="text-right">{c.funded ? <span className="text-accent text-sm font-semibold tabular-nums">{money(c.balance)}</span> : <span className="text-[10px] font-mono uppercase tracking-wider text-muted border border-white/10 rounded px-1.5 py-0.5">none</span>}</div>
+                      <div className="text-right text-text/85 text-sm tabular-nums col-start-1 sm:col-auto"><span className="sm:hidden text-muted/60 text-[10px] font-mono mr-1">VOL</span>{volFmt(c.volume)}{c.wVolume != null && c.wVolume > 0 && <span className="text-accent text-[10px] font-mono ml-1">+{volFmt(c.wVolume)}</span>}</div>
+                      <div className="text-right text-text/60 text-sm tabular-nums"><span className="sm:hidden text-muted/60 text-[10px] font-mono mr-1">COMM</span>{money(c.commission)}</div>
+                    </button>
+                    {c.phone && <a href={textHref(c)} onClick={(e) => e.stopPropagation()} title="Text" className="absolute right-2.5 top-1/2 -translate-y-1/2 h-8 w-8 grid place-items-center rounded-lg bg-accent/15 border border-accent/25 text-accent text-[15px] active:scale-90 transition-transform">💬</a>}
+                  </div>
                 ); })}
               </div>
             )}
