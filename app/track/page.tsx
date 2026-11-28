@@ -2571,8 +2571,8 @@ function CommunityView({ members, tree }: { members: Member[]; tree: TreeNode[] 
 }
 
 const auroraCss = `
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
-.gp-display{font-family:'Space Grotesk',ui-sans-serif,system-ui,-apple-system,sans-serif;font-feature-settings:'tnum' 1,'ss01' 1}
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..900&family=Manrope:wght@400;500;600;700;800&display=swap');
+.gp-display{font-family:'Fraunces',ui-serif,Georgia,'Times New Roman',serif;font-optical-sizing:auto;font-feature-settings:'tnum' 1,'ss01' 1;letter-spacing:-.015em}
 .gp-num{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 /* Refined premium sans replaces the generic monospace across the tracker */
 .gp-root .font-mono{font-family:'Manrope',ui-sans-serif,system-ui,-apple-system,sans-serif !important;font-variant-numeric:tabular-nums;letter-spacing:.01em}
@@ -2589,7 +2589,7 @@ const auroraCss = `
 .gp-card::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(135deg,rgba(255,255,255,.16),transparent 38%,transparent 72%,rgba(0,255,133,.14));-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;opacity:.8}
 .gp-card-gold::after{background:linear-gradient(135deg,rgba(243,226,166,.3),transparent 42%,transparent 70%,rgba(201,168,76,.18))}
 /* Title: cool white with the faintest emerald fall-off */
-.gp-title{background:linear-gradient(176deg,#ffffff 0%,#eafff6 55%,rgba(0,255,133,.82) 150%);-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:-.035em}
+.gp-title{background:linear-gradient(176deg,#ffffff 0%,#eafff6 55%,rgba(0,255,133,.82) 150%);-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:-.02em}
 /* Brushed metallic gold for money/goal numerals */
 .gp-metal{background:linear-gradient(176deg,#F7E8B0 0%,#E4C878 45%,#B8923D 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
 /* Active nav: inner glow rail + emerald wash */
