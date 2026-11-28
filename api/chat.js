@@ -940,6 +940,7 @@ module.exports = async function handler(req, res) {
         // "newly funded" flag. All best-effort; never blocks the store.
         const ckey = (c) => (c.tradingId || c.email || c.name || '').toLowerCase();
         let baselineDate = null;
+        let evFunded = [], evWithdrew = []; // events since the last sync, for push alerts
         try {
           const round2b = (n) => (n == null ? null : Math.round(n * 100) / 100);
           // previous snapshot → since-last-sync delta
@@ -960,6 +961,11 @@ module.exports = async function handler(req, res) {
             c.wBalance = wb ? round2b((c.balance || 0) - (Number(wb.b) || 0)) : null;
             c.wVolume = wb ? round2b((c.volume || 0) - (Number(wb.v) || 0)) : null;
             c.newFunded = wb ? ((Number(wb.b) || 0) <= 0 && (c.balance || 0) > 0) : false;
+            // event detection vs the previous sync
+            if (pv) {
+              if ((Number(pv.balance) || 0) <= 0 && (c.balance || 0) > 0) evFunded.push({ name: c.name, amt: c.balance || 0 });
+              if (c.withdrawals != null && pv.withdrawals != null && (c.withdrawals - (Number(pv.withdrawals) || 0)) > 1) evWithdrew.push({ name: c.name, amt: round2b(c.withdrawals - (Number(pv.withdrawals) || 0)) });
+            }
           }
         } catch (e) {}
         const csum = (f) => clients.reduce((a, c) => a + (Number(c[f]) || 0), 0);
@@ -1012,6 +1018,14 @@ module.exports = async function handler(req, res) {
             await sendPush(r, '💰 +$' + d.toLocaleString() + ' commission', 'Your Livv available commission just went up. Open the Broker tab.', '/track', OKEY).catch(() => {});
           }
           await r.set('gp:broker:notify:last', JSON.stringify({ avail: avail, ts: record.updatedAt }));
+        } catch (e) {}
+        // Event alerts: someone funded up, or someone withdrew — the moment it happens.
+        try {
+          const nm = (s) => String(s || 'A client').replace(/\s+/g, ' ').trim().split(' ')[0] || 'A client';
+          if (evFunded.length === 1) await sendPush(r, '💰 ' + nm(evFunded[0].name) + ' just funded', '$' + Math.round(evFunded[0].amt).toLocaleString() + ' in. Tap to text them while it’s hot.', '/track', OKEY).catch(() => {});
+          else if (evFunded.length > 1) await sendPush(r, '💰 ' + evFunded.length + ' just funded up', evFunded.slice(0, 4).map((x) => nm(x.name)).join(', ') + (evFunded.length > 4 ? '…' : '') + ' — go say what up.', '/track', OKEY).catch(() => {});
+          if (evWithdrew.length === 1) await sendPush(r, '📉 ' + nm(evWithdrew[0].name) + ' withdrew', '~$' + Math.round(evWithdrew[0].amt).toLocaleString() + ' out. Save them before they’re gone.', '/track', OKEY).catch(() => {});
+          else if (evWithdrew.length > 1) await sendPush(r, '📉 ' + evWithdrew.length + ' withdrew', evWithdrew.slice(0, 4).map((x) => nm(x.name)).join(', ') + (evWithdrew.length > 4 ? '…' : '') + ' — reach out today.', '/track', OKEY).catch(() => {});
         } catch (e) {}
         return res.status(200).json({ ok: true, subIBs: subIBs.length, clients: clients.length, updatedAt: record.updatedAt });
       }

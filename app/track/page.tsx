@@ -1798,18 +1798,20 @@ export default function TrackPage() {
               const nl = d("lapsed"); if (nl && nl < 0) wins.push(`♻️ ${-nl} win-back${-nl > 1 ? "s" : ""} (lapsed cleared)`);
             }
             const nba = scored.filter((x) => { const mk = marks[(x.m.email || "").toLowerCase()]; return !mk || (mk.stage !== "closed" && mk.stage !== "skip"); }).slice(0, 6);
-            // Assistant briefing — the few things that actually need Jay right now, across both books.
+            // Assistant triage — the few things that actually need Jay right now, across both books.
             const bkReady = broker?.clients ? broker.clients.filter((c) => c.funded && (c.volume || 0) <= 0).length : 0;
+            const atRisk = broker?.clients ? broker.clients.filter((c) => c.funded && typeof c.wBalance === "number" && c.wBalance < -1).sort((a, b) => (a.wBalance || 0) - (b.wBalance || 0)) : [];
             const brief: { icon: string; text: string; go: () => void }[] = [];
-            if (subsToGo != null && subsToGo > 0) brief.push({ icon: "🎯", text: `Close ${Math.ceil(subsToGo / Math.max(1, daysLeft))}/day to hit $${target / 1000}K in ${daysLeft}d`, go: () => setView("today") });
+            if (atRisk.length > 0) brief.push({ icon: "🛟", text: `${atRisk.length} Livv ${atRisk.length === 1 ? "account" : "accounts"} at risk — ${firstName(atRisk[0].name)}${atRisk.length > 1 ? ` +${atRisk.length - 1}` : ""} dropping, save them`, go: () => setView("broker") });
             if (counts.lapsed > 0) brief.push({ icon: "⚠️", text: `${counts.lapsed} past due in 1House — win them back`, go: () => setView("inactive") });
             if (bkReady > 0) brief.push({ icon: "💸", text: `${bkReady} funded Livv account${bkReady === 1 ? "" : "s"} not trading — get them going`, go: () => setView("broker") });
+            if (subsToGo != null && subsToGo > 0) brief.push({ icon: "🎯", text: `Close ${Math.ceil(subsToGo / Math.max(1, daysLeft))}/day to hit $${target / 1000}K in ${daysLeft}d`, go: () => setView("today") });
             if (counts.due > 0) brief.push({ icon: "⏰", text: `${counts.due} billing within 7 days`, go: () => setView("due") });
             return (
               <div className="space-y-4">
                 {brief.length > 0 && (
                   <div className="rounded-2xl border border-accent/25 bg-gradient-to-br from-accent/[0.07] to-transparent p-3.5">
-                    <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-accent/80 mb-2">Here's your day</div>
+                    <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-accent/80 mb-2">⚡ Needs you now</div>
                     <div className="space-y-1.5">
                       {brief.map((b, i) => (
                         <button key={i} onClick={b.go} className="w-full flex items-center gap-2.5 text-left group">
