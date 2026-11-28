@@ -741,7 +741,7 @@ function NotifyBell() {
   );
 }
 
-type View = "today" | "focus" | "pipeline" | "trends" | "community" | "due" | "inactive" | "active" | "all" | "broker" | "playbook" | "system";
+type View = "hq" | "map" | "today" | "focus" | "pipeline" | "trends" | "community" | "due" | "inactive" | "active" | "all" | "broker" | "playbook" | "system";
 
 /* ── AI Command: a living read on the board that names your highest-leverage play ── */
 function AICommand({ moves, markFor, openLeads, counts, goal, onTouch }: {
@@ -1253,12 +1253,31 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
   );
 }
 
+/* ── US tile-grid map: a stylized geographic grid, each state a labeled cell ── */
+const STATE_GRID: Record<string, [number, number]> = {
+  AK: [0, 0], ME: [0, 11],
+  VT: [1, 10], NH: [1, 11],
+  WA: [2, 0], ID: [2, 1], MT: [2, 2], ND: [2, 3], MN: [2, 4], IL: [2, 5], WI: [2, 6], MI: [2, 8], NY: [2, 9], RI: [2, 10], MA: [2, 11],
+  OR: [3, 0], NV: [3, 1], WY: [3, 2], SD: [3, 3], IA: [3, 4], IN: [3, 5], OH: [3, 6], PA: [3, 7], NJ: [3, 8], CT: [3, 9],
+  CA: [4, 0], UT: [4, 1], CO: [4, 2], NE: [4, 3], MO: [4, 4], KY: [4, 5], WV: [4, 6], VA: [4, 7], MD: [4, 8], DE: [4, 9],
+  AZ: [5, 1], NM: [5, 2], KS: [5, 3], AR: [5, 4], TN: [5, 5], NC: [5, 6], SC: [5, 7], DC: [5, 8],
+  OK: [6, 3], LA: [6, 4], MS: [6, 5], AL: [6, 6], GA: [6, 7],
+  HI: [7, 0], TX: [7, 3], FL: [7, 8],
+};
+const GRID_ROWS = 8, GRID_COLS = 12;
+function stateOf(m: Member): string | null {
+  if (m.state && STATE_GRID[m.state]) return m.state;
+  const s = stateFromPhone(m.phone || "");
+  return s && STATE_GRID[s] ? s : null;
+}
+
 export default function TrackPage() {
   const [pass, setPass] = useState(""); const [input, setInput] = useState("");
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const mainScrollRef = useRef<HTMLElement>(null);
   const [loading, setLoading] = useState(false); const [err, setErr] = useState(""); const [authed, setAuthed] = useState(false);
-  const [q, setQ] = useState(""); const [view, setView] = useState<View>("today"); const [levelFilter, setLevelFilter] = useState<number | "all">("all");
+  const [q, setQ] = useState(""); const [view, setView] = useState<View>("hq"); const [levelFilter, setLevelFilter] = useState<number | "all">("all");
+  const [mapState, setMapState] = useState<string | null>(null);
   const [emailStates, setEmailStates] = useState<Record<string, EmailState>>({});
   const [msgStyle, setMsgStyle] = useState<MsgStyle>("checkin");
   const [marks, setMarks] = useState<Marks>({});
@@ -1500,23 +1519,25 @@ export default function TrackPage() {
   }
 
   const nav: { id: View; label: string; n?: number; group: string }[] = [
-    { id: "today", label: "Today", n: hitList.length, group: "Work" },
-    { id: "focus", label: "Focus This Week", n: focus.length, group: "Work" },
-    { id: "pipeline", label: "Pipeline", n: pipe.worked, group: "Work" },
-    { id: "community", label: "Community", n: builders.length, group: "Work" },
-    { id: "trends", label: "Trends", group: "Momentum" },
-    { id: "due", label: "Due This Week", n: counts.due, group: "Book" },
-    { id: "inactive", label: "Inactive", n: counts.inactive + counts.lapsed, group: "Book" },
+    { id: "hq", label: "HQ", group: "HQ" },
+    { id: "today", label: "Hit List", n: hitList.length, group: "Book" },
+    { id: "focus", label: "Focus", n: focus.length, group: "Book" },
+    { id: "pipeline", label: "Pipeline", n: pipe.worked, group: "Book" },
+    { id: "all", label: "Roster", n: counts.total, group: "Book" },
     { id: "active", label: "Active", n: counts.active, group: "Book" },
-    { id: "all", label: "Everyone", n: counts.total, group: "Book" },
-    { id: "broker", label: "Broker Book", n: broker?.totals?.totalClients ?? undefined, group: "Broker" },
-    { id: "playbook", label: "Playbook", group: "Win" },
-    { id: "system", label: "The System", group: "Win" },
+    { id: "inactive", label: "Inactive", n: counts.inactive + counts.lapsed, group: "Book" },
+    { id: "due", label: "Due", n: counts.due, group: "Book" },
+    { id: "community", label: "Community", n: builders.length, group: "Book" },
+    { id: "map", label: "Map", group: "Map" },
+    { id: "broker", label: "Broker", n: broker?.totals?.totalClients ?? undefined, group: "Broker" },
+    { id: "trends", label: "Trends", group: "Trends" },
+    { id: "playbook", label: "Playbook", group: "Plays" },
+    { id: "system", label: "The System", group: "Plays" },
   ];
-  const groups = ["Work", "Momentum", "Book", "Broker", "Win"];
+  const groups = ["HQ", "Book", "Map", "Broker", "Trends", "Plays"];
   const listViews: View[] = ["due", "inactive", "active", "all"];
   const showHero = view === "today" || view === "focus" || view === "pipeline";
-  const showTiles = view !== "playbook" && view !== "system" && view !== "community" && view !== "broker" && view !== "trends";
+  const showTiles = view !== "playbook" && view !== "system" && view !== "community" && view !== "broker" && view !== "trends" && view !== "hq" && view !== "map";
   const agoMin = snap?.updatedAt ? Math.max(0, Math.floor((nowTs - snap.updatedAt) / 60000)) : null;
   const brokerAgoMin = broker?.updatedAt ? Math.max(0, Math.floor((nowTs - broker.updatedAt) / 60000)) : null;
   const freshLabel = (m: number | null) => (m == null ? "—" : m === 0 ? "just now" : m < 60 ? m + "m ago" : Math.floor(m / 60) + "h " + (m % 60) + "m ago");
@@ -1527,7 +1548,7 @@ export default function TrackPage() {
       <div className="gp-grid" />
       <div className="gp-vignette" />
       <Confetti fire={confetti} />
-      {queueOpen && <RapidTextQueue items={(view === "today" ? hitList : focus).map((f) => f.m)} markFor={markFor} voiceFor={(email) => markFor(email).voice} onVoice={(email, v) => saveMark(email, { voice: v })} onSave={(email, patch) => saveMark(email, patch)} onClose={() => setQueueOpen(false)} onContacted={(email) => saveMark(email, { stage: markFor(email).stage === "new" ? "contacted" : markFor(email).stage, touchedAt: Date.now() })} />}
+      {queueOpen && <RapidTextQueue items={((view === "today" || view === "hq") ? hitList : focus).map((f) => f.m)} markFor={markFor} voiceFor={(email) => markFor(email).voice} onVoice={(email, v) => saveMark(email, { voice: v })} onSave={(email, patch) => saveMark(email, patch)} onClose={() => setQueueOpen(false)} onContacted={(email) => saveMark(email, { stage: markFor(email).stage === "new" ? "contacted" : markFor(email).stage, touchedAt: Date.now() })} />}
       <div className="relative z-10 lg:flex max-w-7xl mx-auto">
         {/* Desktop sidebar */}
         <aside className="hidden lg:flex flex-col w-64 shrink-0 border-r border-white/[0.06] min-h-screen p-5 sticky top-0 self-start">
@@ -1538,7 +1559,7 @@ export default function TrackPage() {
           <nav className="space-y-4">
             {groups.map((g) => (
               <div key={g}>
-                <div className="text-[9px] font-mono uppercase tracking-[0.22em] text-muted/60 px-3 mb-1.5">{g}</div>
+                {nav.filter((t) => t.group === g).length > 1 && <div className="text-[9px] font-mono uppercase tracking-[0.22em] text-muted/60 px-3 mb-1.5">{g}</div>}
                 <div className="space-y-1">
                   {nav.filter((t) => t.group === g).map((t) => (
                     <button key={t.id} onClick={() => setView(t.id)} className={`gp-display w-full text-left px-3 py-2 rounded-xl text-[15px] font-medium flex items-center justify-between transition-all duration-200 ${view === t.id ? "gp-navon text-accent" : "text-muted hover:text-text hover:bg-white/[0.03] border border-transparent"}`}>
@@ -1569,7 +1590,9 @@ export default function TrackPage() {
             <div>
               <h1 className="gp-display gp-title text-[30px] sm:text-[44px] font-bold leading-[0.95]">{nav.find((n) => n.id === view)?.label}</h1>
               <p className="text-muted/90 text-[13px] gp-display font-medium mt-2 leading-relaxed max-w-md">
-                {view === "today" ? "Your daily method of operation. Work this list top to bottom." :
+                {view === "hq" ? "Your command center. Pace, who to work next, and what moved — at a glance." :
+                  view === "map" ? "Your book by state. Tap a state to work it." :
+                  view === "today" ? "Your daily method of operation. Work this list top to bottom." :
                   view === "focus" ? "Your ranked lock-in list, work top to bottom." :
                   view === "pipeline" ? "Every member, from first touch to closed." :
                   view === "trends" ? "Your momentum over time — the 1House book and the Livv broker book, side by side." :
@@ -1605,18 +1628,20 @@ export default function TrackPage() {
           {/* Mobile bottom tab bar (native app-style: 5 fixed tabs + More sheet) */}
           {(() => {
             const primary: { id: View; label: string; icon: string }[] = [
-              { id: "today", label: "Today", icon: "🎯" },
-              { id: "focus", label: "Focus", icon: "⭐" },
-              { id: "pipeline", label: "Pipeline", icon: "🪜" },
-              { id: "all", label: "Roster", icon: "👥" },
+              { id: "hq", label: "HQ", icon: "⌂" },
+              { id: "today", label: "Book", icon: "🎯" },
+              { id: "map", label: "Map", icon: "🗺️" },
+              { id: "broker", label: "Broker", icon: "📈" },
             ];
             const moreViews: { id: View; label: string; icon: string }[] = [
               { id: "trends", label: "Trends", icon: "📊" },
+              { id: "focus", label: "Focus", icon: "⭐" },
+              { id: "pipeline", label: "Pipeline", icon: "🪜" },
+              { id: "all", label: "Roster", icon: "👥" },
               { id: "community", label: "Community", icon: "🌳" },
               { id: "due", label: "Due This Week", icon: "⏰" },
               { id: "inactive", label: "Inactive", icon: "💤" },
               { id: "active", label: "Active", icon: "✅" },
-              { id: "broker", label: "Broker Book", icon: "📈" },
               { id: "playbook", label: "Playbook", icon: "📘" },
               { id: "system", label: "The System", icon: "🧭" },
             ];
@@ -1687,6 +1712,130 @@ export default function TrackPage() {
               </div>
             </div>
           )}
+
+          {/* HQ — COMMAND CENTER */}
+          {snap && view === "hq" && (() => {
+            const goal = snap.goal;
+            const target = goal?.target ?? 10000, perSub = goal?.perSub ?? 100;
+            const earn = goal?.earnings ?? null;
+            const pct = earn != null ? Math.min(100, (earn / target) * 100) : 0;
+            const subsToGo = earn != null ? Math.max(0, Math.ceil((target - earn) / perSub)) : null;
+            const daysLeft = Math.max(0, Math.ceil((new Date(SPRINT_DEADLINE + "T23:59:59").getTime() - Date.now()) / DAY));
+            const es = history.map((p) => ({ d: p.d, v: p.earnings })).filter((p) => typeof p.v === "number") as { d: string; v: number }[];
+            let rate: number | null = null;
+            if (es.length >= 2) { const w = es.slice(-14); const a = w[0], b = w[w.length - 1]; const days = Math.max(1, (new Date(b.d + "T12:00:00").getTime() - new Date(a.d + "T12:00:00").getTime()) / DAY); rate = (b.v - a.v) / days; }
+            const projected = (earn != null && rate != null) ? earn + rate * daysLeft : null;
+            const wins: string[] = [];
+            if (pipe.closedToday > 0) wins.push(`🔥 You closed ${pipe.closedToday} today`);
+            if (history.length >= 2) {
+              const a = history[history.length - 2], b = history[history.length - 1];
+              const d = (k: keyof HistPoint) => (typeof b[k] === "number" && typeof a[k] === "number") ? (b[k] as number) - (a[k] as number) : null;
+              const nf = d("bkFunded"); if (nf && nf > 0) wins.push(`📈 +${nf} funded account${nf > 1 ? "s" : ""} on the broker`);
+              const na = d("active"); if (na && na > 0) wins.push(`✅ +${na} new active sub${na > 1 ? "s" : ""}`);
+              const ne = d("earnings"); if (ne && ne > 0) wins.push(`💵 +${usd(ne)} earnings`);
+              const nl = d("lapsed"); if (nl && nl < 0) wins.push(`♻️ ${-nl} win-back${-nl > 1 ? "s" : ""} (lapsed cleared)`);
+            }
+            const nba = scored.filter((x) => { const mk = marks[(x.m.email || "").toLowerCase()]; return !mk || (mk.stage !== "closed" && mk.stage !== "skip"); }).slice(0, 6);
+            return (
+              <div className="space-y-5">
+                <div className="gp-card rounded-3xl p-5 sm:p-6">
+                  <div className="flex items-center gap-5 flex-wrap">
+                    <Ring pct={pct} size={128} stroke={10}>
+                      <div className="text-center">
+                        <div className="gp-display gp-metal text-2xl font-black leading-none">{earn != null ? usd(earn) : "—"}</div>
+                        <div className="text-[9px] font-mono text-muted mt-1">of ${(target / 1000)}K</div>
+                      </div>
+                    </Ring>
+                    <div className="flex-1 min-w-[200px] grid grid-cols-3 gap-3">
+                      <div><div className="text-[10px] font-mono uppercase tracking-wider text-muted">Subs to go</div><div className="gp-display text-2xl font-black text-gold">{subsToGo ?? "—"}</div></div>
+                      <div><div className="text-[10px] font-mono uppercase tracking-wider text-muted">Need/day</div><div className="gp-display text-2xl font-black text-text">{subsToGo != null ? Math.ceil(subsToGo / Math.max(1, daysLeft)) : "—"}</div></div>
+                      <div><div className="text-[10px] font-mono uppercase tracking-wider text-muted">Days left</div><div className="gp-display text-2xl font-black text-text">{daysLeft}</div></div>
+                      <div className="col-span-3 text-[12px] text-muted leading-relaxed">
+                        {projected != null ? <>At ~{usd(rate!)}/day you land near <b style={{ color: projected >= target ? C_1H : C_RED }}>{usd(projected)}</b>. </> : "Pace builds as the pulls run. "}
+                        Worked <b className="text-accent">{pipe.workedToday}</b> today, closed <b className="text-accent">{pipe.closedToday}</b>.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <HealthStrip health={health} snap={snap} broker={broker} nowTs={nowTs} compact />
+                <div className="gp-card rounded-2xl p-4">
+                  <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted mb-2">What moved</div>
+                  {wins.length ? <div className="space-y-1.5">{wins.map((w, i) => <div key={i} className="text-[13px] text-text/90">{w}</div>)}</div>
+                    : <div className="text-[13px] text-muted/70">No moves logged yet today — go get one. 👇</div>}
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <h2 className="gp-display text-lg font-bold text-text">Do these now</h2>
+                    <button onClick={() => setView("today")} className="text-[12px] font-mono text-accent">full hit list →</button>
+                  </div>
+                  <button onClick={() => setQueueOpen(true)} className="mb-3 w-full py-3 rounded-xl bg-accent text-bg font-bold text-sm hover:shadow-[0_0_24px_rgba(0,255,133,0.4)] transition-all active:scale-[0.99]">⚡ Rapid-text the top of your book</button>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {nba.map((f, i) => <FocusCard key={f.m.email || i} m={f.m} rank={i + 1} reasons={f.reasons} emailState={emailStates[f.m.email] || "idle"} onEmail={onEmail} mark={markFor(f.m.email)} onStage={(s) => onStage(f.m.email, s)} onTouch={() => onTouch(f.m.email)} onSave={(patch) => saveMark(f.m.email, patch)} />)}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* MAP — BIZ BY STATE */}
+          {snap && view === "map" && (() => {
+            const byState: Record<string, { total: number; active: number; due: number; inactive: number; members: Member[] }> = {};
+            for (const m of members) { const st = stateOf(m); if (!st) continue; const b = byState[st] || (byState[st] = { total: 0, active: 0, due: 0, inactive: 0, members: [] }); b.total++; b.members.push(m); if (m.status === "active") b.active++; else b.inactive++; const du = daysUntil(m.nextDue); if (m.status === "active" && du != null && du <= 7) b.due++; }
+            const ranked = Object.entries(byState).sort((a, b) => b[1].total - a[1].total);
+            const maxC = ranked.length ? ranked[0][1].total : 0;
+            const placed = Object.values(byState).reduce((s, b) => s + b.total, 0);
+            const noState = members.length - placed;
+            const sel = mapState ? byState[mapState] : null;
+            const shade = (c: number) => (maxC ? 0.12 + 0.88 * (c / maxC) : 0);
+            return (
+              <div className="space-y-5">
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="gp-card rounded-xl p-3"><div className="text-[10px] font-mono uppercase text-muted">States</div><div className="gp-display text-2xl font-black text-accent">{ranked.length}</div></div>
+                  <div className="gp-card rounded-xl p-3"><div className="text-[10px] font-mono uppercase text-muted">Top state</div><div className="gp-display text-2xl font-black text-text">{ranked[0]?.[0] ?? "—"}</div></div>
+                  <div className="gp-card rounded-xl p-3"><div className="text-[10px] font-mono uppercase text-muted">No state</div><div className="gp-display text-2xl font-black text-muted">{noState}</div></div>
+                </div>
+                <div className="gp-card rounded-2xl p-4 overflow-x-auto">
+                  <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted mb-3">Book by state — tap to work it</div>
+                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_COLS},minmax(26px,1fr))`, gridTemplateRows: `repeat(${GRID_ROWS},1fr)`, gap: 4, minWidth: 440 }}>
+                    {Object.entries(STATE_GRID).map(([st, [r, c]]) => {
+                      const b = byState[st]; const on = !!(b && b.total > 0); const selOn = mapState === st;
+                      return (
+                        <button key={st} onClick={() => on && setMapState(selOn ? null : st)} title={`${stateName(st)} · ${b ? b.total : 0}`}
+                          style={{ gridRow: r + 1, gridColumn: c + 1, background: on ? `rgba(0,255,133,${shade(b!.total)})` : "rgba(255,255,255,0.03)", border: selOn ? "1px solid #00FF85" : "1px solid rgba(255,255,255,0.06)", color: on ? (shade(b!.total) > 0.6 ? "#04140c" : "#eafff6") : "#555" }}
+                          className="aspect-square rounded-md flex flex-col items-center justify-center text-[9px] font-bold leading-none transition-all">
+                          <span>{st}</span>{on && <span className="text-[8px] font-mono opacity-80 mt-0.5">{b!.total}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                {sel ? (
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <h2 className="gp-display text-lg font-bold text-text">{stateName(mapState!)} · {sel.total}</h2>
+                      <button onClick={() => setMapState(null)} className="text-[12px] font-mono text-accent">← all states</button>
+                    </div>
+                    <div className="text-[12px] font-mono text-muted mb-3">{sel.active} active · {sel.due} due soon · {sel.inactive} inactive</div>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      {sel.members.slice().sort((a, b) => score(b).s - score(a).s).map((m, i) => <FocusCard key={m.email || i} m={m} rank={i + 1} reasons={score(m).reasons} emailState={emailStates[m.email] || "idle"} onEmail={onEmail} mark={markFor(m.email)} onStage={(s) => onStage(m.email, s)} onTouch={() => onTouch(m.email)} onSave={(patch) => saveMark(m.email, patch)} />)}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="gp-card rounded-2xl p-2">
+                    {ranked.map(([st, b]) => (
+                      <button key={st} onClick={() => setMapState(st)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/[0.03] transition-colors">
+                        <span className="gp-display font-bold text-text w-8 text-left">{st}</span>
+                        <span className="text-[12px] text-muted w-28 text-left truncate hidden sm:block">{stateName(st)}</span>
+                        <span className="flex-1 h-2 rounded-full bg-white/[0.05] overflow-hidden"><span className="block h-full rounded-full" style={{ width: `${(b.total / maxC) * 100}%`, background: "#00FF85" }} /></span>
+                        <span className="gp-num text-text font-bold w-8 text-right">{b.total}</span>
+                      </button>
+                    ))}
+                    {ranked.length === 0 && <div className="text-center text-muted text-sm py-8">No state data yet — phone numbers power the map.</div>}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* TODAY VIEW */}
           {snap && view === "today" && (
