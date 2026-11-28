@@ -68,7 +68,6 @@ const SPRINT_DEADLINE = "2026-11-30";
 const SPRINT_DEADLINE_LABEL = new Date(SPRINT_DEADLINE + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const sprintTotalDays = Math.max(1, Math.round((new Date(SPRINT_DEADLINE + "T23:59:59").getTime() - new Date(SPRINT_START + "T00:00:00").getTime()) / DAY));
 
-const fmtWhen = (ms: number) => (!ms ? "never" : new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
 const telHref = (p: string) => "tel:" + (p || "").replace(/[^\d+]/g, "");
 function daysUntil(iso: string | null): number | null { if (!iso) return null; const t = new Date(iso).getTime(); return isNaN(t) ? null : Math.ceil((t - Date.now()) / DAY); }
 function isToday(ms: number): boolean { if (!ms) return false; const d = new Date(ms), n = new Date(); return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate(); }
@@ -846,7 +845,6 @@ function AICommand({ moves, markFor, openLeads, counts, goal, onTouch }: {
    hourly sync lands it shows a clean "awaiting sync" state. */
 const usd = (n: number) => "$" + (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const usdK = (n: number) => { const v = Number(n) || 0; const a = Math.abs(v); const s = v < 0 ? "-" : ""; if (a >= 1000) return s + "$" + (a / 1000).toFixed(a >= 10000 ? 0 : 1).replace(/\.0$/, "") + "K"; return s + "$" + Math.round(a); };
-const lotsFmt = (n: number) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 function BKpi({ label, value, tone, delay, big }: { label: string; value: string; tone: string; delay: number; big?: boolean }) {
   return (
@@ -1045,7 +1043,6 @@ function BrokerView({ broker, nowTs }: { broker: Broker | null; nowTs: number })
   const diM = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const monthComm = t.monthlyCommission || 0;
   const projMonth = dom > 0 && monthComm > 0 ? Math.round((monthComm / dom) * diM) : null;
-  const atRisk = hasHistory ? all.filter((c) => c.funded && (c.wVolume || 0) < 0) : [];
 
   // ── Sub-IB teams: group the roster by sponsor (exclude Jay's own directs) ────
   const norm = (s: string) => (s || "").toLowerCase().replace(/[^a-z]/g, "");
@@ -2637,24 +2634,6 @@ function leadMailto(email: string, first: string): string {
   const subj = encodeURIComponent("Jay from The Greenprint");
   const body = encodeURIComponent(`Hey ${first || "there"},\n\nIt's Jay from The Greenprint. Saw you were interested in getting started and wanted to reach out personally. What's got you looking to jump in? Happy to answer anything.\n\n— Jay`);
   return `mailto:${email}?subject=${subj}&body=${body}`;
-}
-function LeadCard({ lead }: { lead: Lead }) {
-  const first = firstName(lead.name || "");
-  const hot = (lead.path || "").startsWith("🔥");
-  return (
-    <div className="flex items-center gap-3 px-4 py-3 border-b border-white/[0.04] hover:bg-white/[0.025] transition-colors">
-      <div className="h-9 w-9 shrink-0 rounded-full grid place-items-center bg-surface2 border border-white/10 text-sm">{hot ? "🔥" : "🙋"}</div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2"><span className="gp-display font-semibold text-text truncate">{properName(lead.name || "") || "(lead)"}</span>{hot && <span className="text-[9px] font-mono font-bold text-gold border border-gold/40 rounded px-1">HOT</span>}{lead.status && <span className="text-[9px] font-mono text-muted">{lead.status}</span>}</div>
-        <div className="text-[11px] font-mono text-muted truncate">{lead.phone || lead.email || "no contact"}{lead.why ? ` · ${lead.why}` : ""}</div>
-      </div>
-      <div className="shrink-0 flex items-center gap-1.5">
-        {lead.phone && <a href={leadSms(lead.phone, first)} className="px-2.5 py-2 rounded-xl border border-white/10 text-muted text-[11px] font-mono hover:border-accent hover:text-accent transition-all">💬</a>}
-        {lead.email && <a href={leadMailto(lead.email, first)} className="px-2.5 py-2 rounded-xl border border-white/10 text-muted text-[11px] font-mono hover:border-gold hover:text-gold transition-all">✉</a>}
-        {lead.phone && <a href={telHref(lead.phone)} className="px-2.5 py-2 rounded-xl bg-accent/10 border border-accent/30 text-accent text-[11px] font-mono hover:bg-accent hover:text-bg transition-all">☎</a>}
-      </div>
-    </div>
-  );
 }
 
 /* ── Org tree: expandable sponsor → downline, from the 1House genealogy ───── */
