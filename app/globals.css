@@ -10,23 +10,11 @@
   --surface-2: #1A1A1A;
   --border: #1E1E1E;
   --accent: #00FF85;
-  --azure: #4A9EFF;
   --gold: #C9A84C;
   --text: #F5F5F5;
   --muted: #666666;
   --red: #FF4444;
 }
-
-/* ── Two-book framing: 1House (green) + Broker (azure) ───────────────────── */
-.text-azure { color: var(--azure); }
-.bg-azure { background: var(--azure); }
-.border-azure { border-color: var(--azure); }
-/* Pillar cards get a faint top-edge wash in their book's color */
-.pillar-1h { background: linear-gradient(180deg, rgba(0,255,133,.06), rgba(255,255,255,.015) 42%); }
-.pillar-bk { background: linear-gradient(180deg, rgba(74,158,255,.07), rgba(255,255,255,.015) 42%); }
-/* Soft pulsing dot for the source-health strip */
-@keyframes healthPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
-.health-live { animation: healthPulse 2.4s ease-in-out infinite; }
 
 * { box-sizing: border-box; }
 

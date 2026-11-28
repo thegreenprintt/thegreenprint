@@ -1794,16 +1794,16 @@ export default function TrackPage() {
                   <div className="gp-card rounded-xl p-3"><div className="text-[10px] font-mono uppercase text-muted">Top state</div><div className="gp-display text-2xl font-black text-text">{ranked[0]?.[0] ?? "—"}</div></div>
                   <div className="gp-card rounded-xl p-3"><div className="text-[10px] font-mono uppercase text-muted">No state</div><div className="gp-display text-2xl font-black text-muted">{noState}</div></div>
                 </div>
-                <div className="gp-card rounded-2xl p-4 overflow-x-auto">
+                <div className="gp-card rounded-2xl p-3 sm:p-4">
                   <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted mb-3">Book by state — tap to work it</div>
-                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_COLS},minmax(26px,1fr))`, gridTemplateRows: `repeat(${GRID_ROWS},1fr)`, gap: 4, minWidth: 440 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_COLS},minmax(0,1fr))`, gridTemplateRows: `repeat(${GRID_ROWS},1fr)`, gap: 3 }}>
                     {Object.entries(STATE_GRID).map(([st, [r, c]]) => {
                       const b = byState[st]; const on = !!(b && b.total > 0); const selOn = mapState === st;
                       return (
                         <button key={st} onClick={() => on && setMapState(selOn ? null : st)} title={`${stateName(st)} · ${b ? b.total : 0}`}
                           style={{ gridRow: r + 1, gridColumn: c + 1, background: on ? `rgba(0,255,133,${shade(b!.total)})` : "rgba(255,255,255,0.03)", border: selOn ? "1px solid #00FF85" : "1px solid rgba(255,255,255,0.06)", color: on ? (shade(b!.total) > 0.6 ? "#04140c" : "#eafff6") : "#555" }}
-                          className="aspect-square rounded-md flex flex-col items-center justify-center text-[9px] font-bold leading-none transition-all">
-                          <span>{st}</span>{on && <span className="text-[8px] font-mono opacity-80 mt-0.5">{b!.total}</span>}
+                          className="aspect-square rounded-[5px] flex flex-col items-center justify-center text-[8px] sm:text-[9px] font-bold leading-none transition-all">
+                          <span>{st}</span>{on && <span className="font-mono opacity-80" style={{ fontSize: 7, marginTop: 1 }}>{b!.total}</span>}
                         </button>
                       );
                     })}
@@ -2723,6 +2723,8 @@ const auroraCss = `
 @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..900&family=Manrope:wght@400;500;600;700;800&display=swap');
 .gp-display{font-family:'Fraunces',ui-serif,Georgia,'Times New Roman',serif;font-optical-sizing:auto;font-feature-settings:'tnum' 1,'ss01' 1;letter-spacing:-.015em}
 .gp-num{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+@keyframes healthPulse{0%,100%{opacity:1}50%{opacity:.35}}
+.health-live{animation:healthPulse 2.4s ease-in-out infinite}
 /* Refined premium sans replaces the generic monospace across the tracker */
 .gp-root .font-mono{font-family:'Manrope',ui-sans-serif,system-ui,-apple-system,sans-serif !important;font-variant-numeric:tabular-nums;letter-spacing:.01em}
 /* Premium layered base — deep obsidian with a faint emerald/gold wash for depth */
